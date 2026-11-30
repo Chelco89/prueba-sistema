@@ -1198,11 +1198,10 @@ armarSistema();
 
      if (['ventas', 'admin', 'supervisor'].includes(perfil.rol)) {
   tabs.push(
-    ['ventas', 'Ventas'],
-    ['caja', 'Caja'],
-    ['cuentas_corrientes', 'Cta Cte Clientes'],
-    ['proveedores', 'Cta Cte Proveedores']
-  );
+  ['ventas', 'Ventas'],
+  ['caja', 'Caja'],
+  ['cuentas_corrientes', 'CTA CTE']
+);
 }
 
       if (['deposito', 'admin', 'supervisor'].includes(perfil.rol)) {
@@ -1247,14 +1246,7 @@ if (['ventas', 'admin', 'supervisor'].includes(perfil.rol)) {
   usuarios: vistaUsuarios,
   listas_precios: vistaListasPrecios,
   clientes: vistaClientes,
-  cuentas_corrientes: () => {
-  if (cuentaCorrienteActiva) {
-    verCuentaCorriente(cuentaCorrienteActiva);
-  } else {
-    vistaCuentasCorrientes();
-  }
-},
-proveedores: vistaProveedores,
+  cuentas_corrientes: vistaMenuCuentasCorrientes,
   caja: vistaCaja
 })[vista]();
 
@@ -2328,7 +2320,45 @@ if (vista === 'deposito' && pedidoDepositoActivo) {
 
 
     /* ---------- CUENTAS CORRIENTES ---------- */
+function vistaMenuCuentasCorrientes() {
+  const c = document.getElementById('contenido');
 
+  if (!['ventas', 'admin', 'supervisor'].includes(perfil.rol)) {
+    c.innerHTML = '<div class="panel">Sin permisos para ver esta sección.</div>';
+    return;
+  }
+
+  c.innerHTML = `
+    <div class="panel">
+      <h2>CTA CTE</h2>
+      <p>Seleccioná qué cuenta corriente querés consultar.</p>
+
+      <div style="display:grid;grid-template-columns:
+        repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:20px">
+
+        <button class="btn" id="btn-cta-clientes"
+          style="padding:24px;font-size:17px">
+          CTA CTE Clientes
+        </button>
+
+        <button class="btn" id="btn-cta-proveedores"
+          style="padding:24px;font-size:17px">
+          CTA CTE Proveedores
+        </button>
+
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-cta-clientes').onclick = () => {
+    cuentaCorrienteActiva = null;
+    vistaCuentasCorrientes();
+  };
+
+  document.getElementById('btn-cta-proveedores').onclick = () => {
+    vistaProveedores();
+  };
+}
     async function vistaCuentasCorrientes() {
       const c = document.getElementById('contenido');
 
@@ -2362,8 +2392,12 @@ if (vista === 'deposito' && pedidoDepositoActivo) {
         currency: 'ARS'
       });
 
-      c.innerHTML = `
+     c.innerHTML = `
     <div class="panel">
+      <button class="btn chico" id="btn-volver-cta" style="margin-bottom:15px">
+        ← VOLVER
+      </button>
+
       <h2>Cuentas corrientes</h2>
       <p>Consulta de saldos y movimientos de clientes.</p>
 
@@ -2432,6 +2466,9 @@ if (vista === 'deposito' && pedidoDepositoActivo) {
       </div>
     </div>
   `;
+  document.getElementById('btn-volver-cta').onclick = () => {
+  vistaMenuCuentasCorrientes();
+};
 
       c.querySelectorAll('.cc-ver').forEach(b => {
         b.onclick = () => verCuentaCorriente(Number(b.dataset.id));
@@ -2576,8 +2613,12 @@ const filas = movimientosOrdenados.map(m => {
     </div>
   `;
 
-  c.innerHTML = `
+ c.innerHTML = `
     <div class="panel">
+      <button class="btn chico" id="btn-volver-cta" style="margin-bottom:15px">
+        ← VOLVER
+      </button>
+
       <h2>Cuenta corriente de proveedores</h2>
       <p>Registro de presupuestos y pagos realizados a MEGA.</p>
       ${formularioSaldoInicial}
@@ -2656,6 +2697,10 @@ const filas = movimientosOrdenados.map(m => {
       </div>
     </div>
   `;
+
+  document.getElementById('btn-volver-cta').onclick = () => {
+  vistaMenuCuentasCorrientes();
+};
   // Confirmar saldo inicial del proveedor.
   const formularioSaldo = document.getElementById(
     'form-saldo-inicial-proveedor'
@@ -12769,10 +12814,11 @@ if (seccion === 'listas_precios') {
   </div>
       </div>
       <div>
-        <div class="pills">
-          ${[['todos', 'Todos'], ['pendiente', 'Pendientes'], ['listo', 'Listos'], ['entregado', 'Entregados'], ['anulado', 'Anulados']]
-          .map(([k, n]) => `<button class="pill-btn ${filtroEstadoPill === k ? 'activa' : ''}" data-f="${k}">${n}</button>`).join('')}
-        </div>
+       <div class="pills">
+  ${[['todos', 'Todos'], ['pendiente', 'Para preparar'], ['listo', 'Listos'], ['entregado', 'Entregados'], ['anulado', 'Anulados']]
+  .map(([k, n]) => `<button class="pill-btn ${filtroEstadoPill === k ? 'activa' : ''}" data-f="${k}">${n}</button>`).join('')}
+  <button class="pill-btn" id="btn-informes" type="button">Informes</button>
+</div>
         <div id="res-ventas">Cargando pedidos…</div>
       </div>
     </div>`;
@@ -14812,13 +14858,20 @@ lista_precio_id: linea.lista_precio_id,
       };
 
       // Los filtros solo recargan la lista (no borran lo que estás escribiendo en el formulario)
-      document.querySelectorAll('.pill-btn').forEach(b => {
-        b.onclick = () => {
-          filtroEstadoPill = b.dataset.f;
-          document.querySelectorAll('.pill-btn').forEach(x => x.classList.toggle('activa', x === b));
-          cargarResultadosVentas();
-        };
-      });
+document.querySelectorAll('.pill-btn[data-f]').forEach(b => {
+  b.onclick = () => {
+    filtroEstadoPill = b.dataset.f;
+    document.querySelectorAll('.pill-btn[data-f]').forEach(x => {
+      x.classList.toggle('activa', x === b);
+    });
+    cargarResultadosVentas();
+  };
+});
+
+// Abrir informes
+document.getElementById('btn-informes')?.addEventListener('click', () => {
+  mostrarInformeVentas();
+});
 
    
 suscribirPedidos();
@@ -15724,7 +15777,7 @@ Total: ${dinero(precio.total_linea)}`;
       const { data } = await sb.from('pedidos').select('estado');
       const n = e => (data || []).filter(p => p.estado === e).length;
       box.innerHTML = `
-    <div class="stat-card"><span class="stat-num p">${n('pendiente')}</span><span class="stat-label">Pendientes</span></div>
+    <div class="stat-card"><span class="stat-num p">${n('pendiente')}</span><span class="stat-label">Para preparar</span></div>
     <div class="stat-card"><span class="stat-num l">${n('listo')}</span><span class="stat-label">Listos</span></div>
     <div class="stat-card"><span class="stat-num e">${n('entregado')}</span><span class="stat-label">Entregados</span></div>`;
     }
@@ -15838,7 +15891,474 @@ const itemsHtml = p.pedido_items && p.pedido_items.length
       });
     }
 
-    /* ---------- DETALLE / REMITO ---------- */
+function mostrarInformeVentas() {
+  const res = document.getElementById('res-ventas');
+  if (!res) return;
+
+  const pills = document.querySelector('.pills');
+  if (pills) pills.style.display = 'none';
+
+  const hoy = new Date();
+  const fechaHoy =
+    `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+
+  res.innerHTML = `
+    <div style="background:#fff;padding:20px;border-radius:12px;border:1px solid #e5e7eb">
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px">
+        <div>
+          <h2 style="margin:0;font-size:20px">Informe de ventas</h2>
+          <p style="margin:5px 0 0;color:var(--gris);font-size:13px">
+            Estadísticas comerciales de pedidos entregados y listos
+          </p>
+        </div>
+
+        <button class="btn sec" id="btn-volver-pedidos" type="button">
+          ← Volver a pedidos
+        </button>
+      </div>
+
+      
+<div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:20px;padding:15px;background:#f8fafc;border-radius:10px">
+
+  <div>
+    <label style="display:block;font-size:13px;margin-bottom:5px">Desde</label>
+    <input type="date" id="informe-fecha-desde"
+      value="${hoy.getFullYear()}-01-01"
+      style="padding:9px;border:1px solid #d1d5db;border-radius:7px">
+  </div>
+
+  <div>
+    <label style="display:block;font-size:13px;margin-bottom:5px">Hasta</label>
+    <input type="date" id="informe-fecha-hasta"
+      value="${fechaHoy}"
+      style="padding:9px;border:1px solid #d1d5db;border-radius:7px">
+  </div>
+
+<div>
+  <label style="display:block;font-size:13px;margin-bottom:5px">Cliente</label>
+  <input type="text" id="informe-filtro-cliente"
+    list="informe-lista-clientes"
+    placeholder="Escribí para buscar..."
+    autocomplete="off"
+    style="padding:9px;border:1px solid #d1d5db;border-radius:7px">
+  <datalist id="informe-lista-clientes"></datalist>
+</div>
+
+ <div>
+  <label style="display:block;font-size:13px;margin-bottom:5px">Producto</label>
+  <input type="text" id="informe-filtro-producto"
+    list="informe-lista-productos"
+    placeholder="Escribí para buscar..."
+    autocomplete="off"
+    style="padding:9px;border:1px solid #d1d5db;border-radius:7px">
+  <datalist id="informe-lista-productos"></datalist>
+</div>
+  <button class="btn" id="btn-aplicar-fechas-informe" type="button">
+    Aplicar filtros
+  </button>
+  <button class="btn sec" id="btn-limpiar-filtros-informe" type="button">
+  Limpiar filtros
+</button>
+</div>
+
+
+      <div id="informe-ventas-contenido">
+        Seleccioná el período para consultar las estadísticas.
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-volver-pedidos').onclick = () => {
+    if (pills) pills.style.display = '';
+    cargarResultadosVentas();
+  };
+  document.getElementById('btn-aplicar-fechas-informe').onclick = () => {
+  cargarInformeVentas();
+};
+document.getElementById('btn-limpiar-filtros-informe').onclick = () => {
+  document.getElementById('informe-filtro-cliente').value = '';
+  document.getElementById('informe-filtro-producto').value = '';
+  cargarInformeVentas();
+};
+
+(async () => {
+  const listaClientes = document.getElementById('informe-lista-clientes');
+
+  const { data, error } = await sb
+    .from('clientes')
+    .select('nombre')
+    .eq('activo', true)
+    .order('nombre');
+
+  if (error) {
+    console.error('Error cargando sugerencias de clientes:', error);
+  } else {
+    listaClientes.innerHTML = (data || [])
+      .map(c => `<option value="${esc(c.nombre)}"></option>`)
+      .join('');
+  }
+
+const listaProductos = document.getElementById('informe-lista-productos');
+
+listaProductos.innerHTML = (productosLista || [])
+  .map(p => `<option value="${esc(p.nombre)}"></option>`)
+  .join('');
+
+cargarInformeVentas();
+})();
+}
+ 
+
+async function cargarInformeVentas() {
+  const contenido = document.getElementById('informe-ventas-contenido');
+  const desde = document.getElementById('informe-fecha-desde')?.value;
+  const hasta = document.getElementById('informe-fecha-hasta')?.value;
+  const filtroCliente = (
+  document.getElementById('informe-filtro-cliente')?.value || ''
+).trim().toLocaleLowerCase('es-AR');
+
+const filtroProducto = (
+  document.getElementById('informe-filtro-producto')?.value || ''
+).trim().toLocaleLowerCase('es-AR');
+
+  if (!contenido) return;
+
+  if (!desde || !hasta || desde > hasta) {
+    contenido.innerHTML = `<div class="msg err">Revisá las fechas seleccionadas.</div>`;
+    return;
+  }
+
+  contenido.innerHTML = 'Consultando informe...';
+
+  const inicio = new Date(`${desde}T00:00:00-03:00`);
+  const fin = new Date(`${hasta}T00:00:00-03:00`);
+  fin.setUTCDate(fin.getUTCDate() + 1);
+
+  const { data, error } = await sb
+    .from('pedidos')
+    .select(`
+      id,
+      numero_remito,
+      cliente,
+      estado,
+      creado_en,
+      pedido_items (
+        id,
+        producto,
+        cantidad,
+        padre_item_id
+      )
+    `)
+    .in('estado', ['entregado', 'listo'])
+    .gte('creado_en', inicio.toISOString())
+    .lt('creado_en', fin.toISOString())
+    .order('creado_en', { ascending: true });
+
+  if (error) {
+    contenido.innerHTML = `<div class="msg err">${esc(error.message)}</div>`;
+    return;
+  }
+
+  const pedidos = data || [];
+
+  const principales = pedidos.flatMap(p =>
+  (p.pedido_items || [])
+    .filter(i => i.padre_item_id == null)
+    .map(i => ({
+      ...i,
+      pedido_id: p.id,
+      cliente: p.cliente,
+      creado_en: p.creado_en
+    }))
+);
+
+const principalesFiltrados = principales.filter(item => {
+  const coincideCliente =
+    !filtroCliente ||
+    (item.cliente || '').toLocaleLowerCase('es-AR').includes(filtroCliente);
+
+  const coincideProducto =
+    !filtroProducto ||
+    (item.producto || '').toLocaleLowerCase('es-AR').includes(filtroProducto);
+
+  return coincideCliente && coincideProducto;
+});
+
+const idsItems = principalesFiltrados.map(i => i.id);
+
+let precios = [];
+
+if (idsItems.length) {
+  const { data: datosPrecios, error: errorPrecios } = await sb
+    .from('pedido_item_precios')
+    .select('pedido_item_id, precio_unitario, total_linea')
+    .in('pedido_item_id', idsItems);
+
+  if (errorPrecios) {
+    contenido.innerHTML = `<div class="msg err">${esc(errorPrecios.message)}</div>`;
+    return;
+  }
+
+  precios = datosPrecios || [];
+}
+
+const preciosPorItem = new Map(
+  precios.map(p => [String(p.pedido_item_id), p])
+);
+
+const conPrecio = [];
+const otros = [];
+
+principalesFiltrados.forEach(item => {
+  const precio = preciosPorItem.get(String(item.id));
+
+  if (
+    precio &&
+    precio.precio_unitario != null &&
+    precio.total_linea != null
+  ) {
+    conPrecio.push({
+      ...item,
+      precio_unitario: Number(precio.precio_unitario),
+      total_linea: Number(precio.total_linea)
+    });
+  } else {
+    otros.push(item);
+  }
+});
+const pedidosFiltrados = new Set(
+  principalesFiltrados.map(i => i.pedido_id)
+);
+
+  const formatoPesos = new Intl.NumberFormat('es-AR', {
+    style: 'currency',
+    currency: 'ARS',
+    maximumFractionDigits: 2
+  });
+
+  const formatoNumero = new Intl.NumberFormat('es-AR', {
+    maximumFractionDigits: 2
+  });
+
+  const importeTotal = conPrecio.reduce(
+    (suma, i) => suma + i.total_linea, 0
+  );
+
+ // Ranking de productos por unidades vendidas.
+const productos = {};
+
+principalesFiltrados.forEach(i => {
+  const nombre = i.producto || 'Sin nombre';
+
+  if (!productos[nombre]) {
+    productos[nombre] = 0;
+  }
+
+  productos[nombre] += Number(i.cantidad) || 0;
+});
+
+  const rankingProductos = Object.entries(productos)
+    .map(([producto, cantidad]) => ({ producto, cantidad }))
+    .sort((a, b) => a.cantidad - b.cantidad);
+
+  const menosVendido = rankingProductos[0];
+  const masVendido = rankingProductos[rankingProductos.length - 1];
+
+  // Ranking de clientes por importe de compras.
+  const clientes = {};
+
+  conPrecio.forEach(i => {
+    const nombre = i.cliente || 'Sin cliente';
+
+    if (!clientes[nombre]) {
+      clientes[nombre] = 0;
+    }
+
+    clientes[nombre] += i.total_linea;
+  });
+
+  const rankingClientes = Object.entries(clientes)
+    .map(([cliente, importe]) => ({ cliente, importe }))
+    .sort((a, b) => a.importe - b.importe);
+
+  const menorCliente = rankingClientes[0];
+  const mayorCliente = rankingClientes[rankingClientes.length - 1];
+
+  // Evolución diaria de ventas según fecha de creación del pedido.
+  const dias = {};
+
+  const obtenerDia = fecha => {
+    const partes = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Argentina/Cordoba',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date(fecha));
+
+    const valores = {};
+    partes.forEach(p => valores[p.type] = p.value);
+
+    return `${valores.year}-${valores.month}-${valores.day}`;
+  };
+
+  conPrecio.forEach(i => {
+    const dia = obtenerDia(i.creado_en);
+
+    if (!dias[dia]) dias[dia] = 0;
+    dias[dia] += i.total_linea;
+  });
+
+  const evolucion = Object.entries(dias).sort((a, b) =>
+    a[0].localeCompare(b[0])
+  );
+
+  const maxDia = Math.max(1, ...evolucion.map(d => d[1]));
+
+  // Agrupar los otros productos.
+  const otrosAgrupados = {};
+
+  otros.forEach(i => {
+    const nombre = i.producto || 'Sin nombre';
+
+    if (!otrosAgrupados[nombre]) {
+      otrosAgrupados[nombre] = 0;
+    }
+
+    otrosAgrupados[nombre] += Number(i.cantidad) || 0;
+  });
+
+  const htmlProducto = item => item
+    ? `<b>${esc(item.producto)}</b><br>
+       ${formatoNumero.format(item.cantidad)} unidades`
+    : 'Sin datos';
+
+  const htmlCliente = item => item
+    ? `<b>${esc(item.cliente)}</b><br>
+       ${formatoPesos.format(item.importe)}`
+    : 'Sin datos';
+
+ 
+contenido.innerHTML = `
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:26px">
+
+   <div style="background:linear-gradient(135deg,#1565B8,#1976D2);color:white;padding:21px;border-radius:13px;box-shadow:0 3px 10px #1565b822">
+  <div style="font-size:13px;opacity:.9">Pedidos incluidos</div>
+  <div style="font-size:30px;font-weight:800;margin-top:7px">${pedidosFiltrados.size}</div>
+  <div style="font-size:12px;opacity:.85;margin-top:4px">Entregados y listos</div>
+</div>
+
+    <div style="background:#fff;padding:21px;border-radius:13px;border:1px solid #e5e7eb;box-shadow:0 2px 8px #00000008">
+      <div style="font-size:13px;color:var(--gris)">Importe histórico de ventas</div>
+      <div style="font-size:25px;font-weight:800;color:#1565B8;margin-top:7px">${formatoPesos.format(importeTotal)}</div>
+      <div style="font-size:12px;color:var(--gris);margin-top:4px">Según precios históricos</div>
+    </div>
+
+    <div style="background:#fff;padding:21px;border-radius:13px;border:1px solid #e5e7eb;box-shadow:0 2px 8px #00000008">
+     <div style="font-size:13px;color:var(--gris)">
+  ${filtroProducto ? 'Unidades vendidas' : 'Productos comercializados'}
+</div>
+
+<div style="font-size:30px;font-weight:800;color:#263238;margin-top:7px">
+  ${
+    filtroProducto
+      ? formatoNumero.format(
+          principalesFiltrados.reduce(
+            (suma, i) => suma + (Number(i.cantidad) || 0), 0
+          )
+        )
+      : conPrecio.length
+  }
+</div>
+
+<div style="font-size:12px;color:var(--gris);margin-top:4px">
+  ${filtroProducto ? 'Del producto buscado' : 'Renglones principales con precio'}
+</div>
+    </div>
+
+  </div>
+
+${!filtroProducto ? `
+  <h3 style="font-size:17px;margin:26px 0 13px">Productos</h3>
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
+
+    <div style="background:#fff;border:1px solid #dbeafe;border-left:4px solid #1565B8;padding:18px;border-radius:11px">
+      <div style="font-size:12px;color:var(--gris);text-transform:uppercase;letter-spacing:.4px">Más vendido</div>
+      <div style="margin-top:10px;font-size:16px">${htmlProducto(masVendido)}</div>
+    </div>
+
+    <div style="background:#fff;border:1px solid #e5e7eb;border-left:4px solid #94a3b8;padding:18px;border-radius:11px">
+      <div style="font-size:12px;color:var(--gris);text-transform:uppercase;letter-spacing:.4px">Menos vendido</div>
+      <div style="margin-top:10px;font-size:16px">${htmlProducto(menosVendido)}</div>
+    </div>
+
+  </div>
+` : ''}
+
+  ${!filtroCliente ? `
+  <h3 style="font-size:17px;margin:28px 0 13px">Clientes</h3>
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
+
+    <div style="background:#fff;border:1px solid #dbeafe;padding:18px;border-radius:11px">
+      <div style="font-size:12px;color:var(--gris);text-transform:uppercase;letter-spacing:.4px">Mayor importe de compras</div>
+      <div style="margin-top:10px;font-size:16px">${htmlCliente(mayorCliente)}</div>
+    </div>
+
+    <div style="background:#fff;border:1px solid #e5e7eb;padding:18px;border-radius:11px">
+      <div style="font-size:12px;color:var(--gris);text-transform:uppercase;letter-spacing:.4px">Menor importe de compras</div>
+      <div style="margin-top:10px;font-size:16px">${htmlCliente(menorCliente)}</div>
+    </div>
+
+  </div>
+` : ''}
+
+  <h3 style="font-size:17px;margin:28px 0 13px">Evolución diaria de ventas</h3>
+
+  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px">
+    ${
+      evolucion.length
+        ? evolucion.map(([dia, importe]) => `
+            <div style="margin-bottom:17px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px;flex-wrap:wrap">
+                <span style="font-size:13px;color:#475569;font-weight:600">${dia.split('-').reverse().join('/')}</span>
+                <b style="font-size:13px;color:#263238">${formatoPesos.format(importe)}</b>
+              </div>
+              <div style="height:11px;background:#edf2f7;border-radius:20px;overflow:hidden">
+                <div style="height:100%;width:${importe / maxDia * 100}%;background:linear-gradient(90deg,#1565B8,#42A5F5);border-radius:20px"></div>
+              </div>
+            </div>
+          `).join('')
+        : '<div style="color:var(--gris)">Sin ventas con importe registrado en este período.</div>'
+    }
+  </div>
+
+  <h3 style="font-size:17px;margin:28px 0 13px">Otros productos</h3>
+
+  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden">
+    ${
+      Object.keys(otrosAgrupados).length
+        ? `
+          <div style="display:flex;justify-content:space-between;padding:12px 16px;background:#f8fafc;font-size:12px;font-weight:700;color:#64748b">
+            <span>PRODUCTO</span>
+            <span>CANTIDAD</span>
+          </div>
+          ${Object.entries(otrosAgrupados).map(([nombre, cantidad]) => `
+            <div style="display:flex;justify-content:space-between;gap:12px;padding:13px 16px;border-top:1px solid #f1f5f9;align-items:center">
+              <span style="font-size:13px">${esc(nombre)}</span>
+              <b style="font-size:13px;white-space:nowrap">${formatoNumero.format(cantidad)} unidades</b>
+            </div>
+          `).join('')}
+        `
+        : '<div style="padding:16px;color:var(--gris)">No hay otros productos.</div>'
+    }
+  </div>
+`;
+
+}
+
+/* ---------- DETALLE / REMITO ---------- */
 
     function opcionesImpresionPedido(p) {
       const puedePrecios =

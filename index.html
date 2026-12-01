@@ -7577,7 +7577,7 @@ if (
 
     /* ---------- DEPÓSITO ---------- */
     let depTab = 'pendiente';
-    const DEP_TABS = [['pendiente', 'Para preparar'], ['listo', 'Listos para entregar'], ['entregado', 'Entregados']];
+    const DEP_TABS = [['pendiente', 'En preparación'], ['listo', 'Listos para entregar'], ['entregado', 'Entregados']];
 
     function vistaDeposito() {
       const c = document.getElementById('contenido');
@@ -12815,7 +12815,7 @@ if (seccion === 'listas_precios') {
       </div>
       <div>
        <div class="pills">
-  ${[['todos', 'Todos'], ['pendiente', 'Para preparar'], ['listo', 'Listos'], ['entregado', 'Entregados'], ['anulado', 'Anulados']]
+  ${[['todos', 'Todos'], ['pendiente', 'En preparación'], ['listo', 'Listos'], ['entregado', 'Entregados'], ['anulado', 'Anulados']]
   .map(([k, n]) => `<button class="pill-btn ${filtroEstadoPill === k ? 'activa' : ''}" data-f="${k}">${n}</button>`).join('')}
   <button class="pill-btn" id="btn-informes" type="button">Informes</button>
 </div>
@@ -15777,7 +15777,7 @@ Total: ${dinero(precio.total_linea)}`;
       const { data } = await sb.from('pedidos').select('estado');
       const n = e => (data || []).filter(p => p.estado === e).length;
       box.innerHTML = `
-    <div class="stat-card"><span class="stat-num p">${n('pendiente')}</span><span class="stat-label">Para preparar</span></div>
+    <div class="stat-card"><span class="stat-num p">${n('pendiente')}</span><span class="stat-label">En preparación</span></div>
     <div class="stat-card"><span class="stat-num l">${n('listo')}</span><span class="stat-label">Listos</span></div>
     <div class="stat-card"><span class="stat-num e">${n('entregado')}</span><span class="stat-label">Entregados</span></div>`;
     }

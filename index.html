@@ -767,6 +767,9 @@
     .fila.inactivo {
       opacity: .55
     }
+      #caja-cartera-inicial-contenido[hidden] {
+      display: none !important;
+    }
   </style>
 </head>
 
@@ -4213,92 +4216,26 @@ total += totalLinea;
 
 </div>
 
-  <div id="caja-cartera-inicial-contenido" class="panel" style="margin:16px 0" hidden>
-<p class="vacio">
-  Cargá manualmente los valores que ya tenías antes de utilizar SGV.
-</p>
+<div id="caja-cartera-inicial-contenido" class="panel" style="margin:16px 0" hidden>
 
-<form id="caja-inicial-form">
-
-  <label for="caja-inicial-tipo">Tipo de valor</label>
-  <select id="caja-inicial-tipo" required>
-    <option value="cheque">Cheque físico</option>
-    <option value="echeq">E-cheq</option>
-  </select>
-
-  <label for="caja-inicial-cliente">Cliente</label>
-  <select id="caja-inicial-cliente" required>
-    <option value="">Seleccionar cliente...</option>
-    ${(clientes || []).filter(cl => cl.activo).map(cl => `
-      <option value="${Number(cl.id)}">${esc(cl.nombre)}</option>
-    `).join('')}
-  </select>
-
-  <label for="caja-inicial-titular">Titular</label>
-  <input id="caja-inicial-titular" type="text" maxlength="200" required>
-
-  <label for="caja-inicial-cuit">CUIT del titular</label>
-  <input id="caja-inicial-cuit" type="text" maxlength="20">
-
-  <label for="caja-inicial-banco">Banco</label>
-  <input id="caja-inicial-banco" type="text" maxlength="100" required>
-  <label for="caja-inicial-cuenta-titular">
-  Número de cuenta del titular
-</label>
-<input id="caja-inicial-cuenta-titular"
-  type="text" maxlength="100"
-  placeholder="Número de cuenta bancaria">
-
-  <div id="caja-inicial-numero-contenedor">
-    <label for="caja-inicial-numero">Número de cheque</label>
-    <input id="caja-inicial-numero" type="text" maxlength="100">
+  <div id="caja-seccion-historial-cheques">
+    <h3>Historial de cheques</h3>
+    <div id="caja-historial-cheques" class="vacio">
+      Cargando historial…
+    </div>
   </div>
 
-  <div id="caja-inicial-echeq-contenedor" hidden>
-    <label for="caja-inicial-identificador">Identificador del e-cheq</label>
-    <input id="caja-inicial-identificador" type="text" maxlength="150">
+  <div id="caja-seccion-historial-echeqs">
+    <h3>Historial de e-cheqs</h3>
+    <div id="caja-historial-echeqs" class="vacio">
+      Cargando historial…
+    </div>
   </div>
 
-  <label for="caja-inicial-importe">Importe en pesos (ARS)</label>
-  <input id="caja-inicial-importe" type="number"
-    min="0.01" step="0.01" required>
-
-  <label for="caja-inicial-emision">Fecha de emisión</label>
-  <input id="caja-inicial-emision" type="date">
-
-  <label for="caja-inicial-cobro">Fecha de cobro</label>
-  <input id="caja-inicial-cobro" type="date" required>
-
-  <label for="caja-inicial-observaciones">Observaciones</label>
-  <textarea id="caja-inicial-observaciones"
-    rows="2" maxlength="500"></textarea>
-
-  <div id="caja-inicial-duplicado"></div>
-  <div id="caja-inicial-aviso"></div>
-
-  <button type="submit" class="btn" id="caja-inicial-guardar">
-    Guardar en cartera
-  </button>
-
-</form>
-
-<hr style="margin:24px 0;border:0;border-top:1px solid var(--borde,#ddd)">
-
-<div id="caja-seccion-historial-cheques">
-  <h3>Historial de cheques</h3>
-  <div id="caja-historial-cheques" class="vacio">
-    Cargando historial…
-  </div>
 </div>
 
 <hr style="margin:24px 0;border:0;border-top:1px solid var(--borde,#ddd)">
 
-<div id="caja-seccion-historial-echeqs">
-  <h3>Historial de e-cheqs</h3>
-  <div id="caja-historial-echeqs" class="vacio">
-    Cargando historial…
-  </div>
-</div>
 
 </div>
       
@@ -4384,173 +4321,9 @@ total += totalLinea;
 
   `;
 const panelCobro = document.getElementById('caja-panel-cobro');
-const tipoInicial = document.getElementById('caja-inicial-tipo');
-const numeroInicial = document.getElementById('caja-inicial-numero');
-const identificadorInicial = document.getElementById('caja-inicial-identificador');
-const cuentaTitularInicial = document.getElementById('caja-inicial-cuenta-titular');
 
-function actualizarCamposValorInicial() {
-  const esCheque = tipoInicial.value === 'cheque';
 
-  document.getElementById('caja-inicial-numero-contenedor').hidden = !esCheque;
-  document.getElementById('caja-inicial-echeq-contenedor').hidden = esCheque;
 
-  numeroInicial.required = esCheque;
-  identificadorInicial.required = !esCheque;
-
-  if (esCheque) {
-    identificadorInicial.value = '';
-  } else {
-    numeroInicial.value = '';
-  }
-}
-
-tipoInicial.addEventListener('change', actualizarCamposValorInicial);
-actualizarCamposValorInicial();
-async function verificarDuplicadoValorInicial() {
-  const aviso = document.getElementById('caja-inicial-duplicado');
-  const tipo = tipoInicial.value;
-  const banco = document.getElementById('caja-inicial-banco').value.trim().toLowerCase();
-  const cuit = document.getElementById('caja-inicial-cuit').value.replace(/\D/g, '');
-  const numero = numeroInicial.value.trim().toLowerCase();
-  const identificador = identificadorInicial.value.trim().toLowerCase();
-
-  aviso.innerHTML = '';
-
-  const identificadorIngresado = tipo === 'cheque' ? numero : identificador;
-
-  if (!banco || !identificadorIngresado) return;
-
-  aviso.textContent = 'Verificando posibles duplicados…';
-
-  const { data: iniciales, error: errorIniciales } = await sb
-    .from('caja_valores_iniciales')
-    .select('id,medio_pago,banco,numero_cheque,identificador_echeq,cuit_titular')
-    .eq('medio_pago', tipo);
-
-  if (errorIniciales) {
-    aviso.textContent = 'No se pudo verificar si existen duplicados.';
-    return;
-  }
-
-  const { data: registrados, error: errorRegistrados } = await sb
-    .from('caja_cobro_valores')
-    .select('id,medio_pago,banco,numero_cheque,identificador_echeq,cuit_titular')
-    .eq('medio_pago', tipo);
-
-  if (errorRegistrados) {
-    aviso.textContent = 'No se pudo completar la verificación de duplicados.';
-    return;
-  }
-
-  const coincide = v => {
-    const mismoBanco =
-      (v.banco || '').trim().toLowerCase() === banco;
-
-    if (!mismoBanco) return false;
-
-    if (tipo === 'cheque') {
-      const mismoNumero =
-        (v.numero_cheque || '').trim().toLowerCase() === numero;
-
-      const cuitExistente = (v.cuit_titular || '').replace(/\D/g, '');
-
-      return mismoNumero && (!cuit || !cuitExistente || cuit === cuitExistente);
-    }
-
-    return (v.identificador_echeq || '').trim().toLowerCase() === identificador;
-  };
-
-  const encontrados = [
-    ...(iniciales || []),
-    ...(registrados || [])
-  ].filter(coincide);
-
-  if (encontrados.length) {
-    aviso.innerHTML = `
-      <div class="msg err">
-        Atención: encontramos ${encontrados.length} posible(s) duplicado(s)
-        con el mismo banco e identificador. Revisá los datos antes de guardar.
-        La carga no está bloqueada.
-      </div>
-    `;
-  } else {
-    aviso.innerHTML = `
-      <div class="msg ok">No encontramos coincidencias con esos datos.</div>
-    `;
-  }
-}
-
-[
-  tipoInicial,
-  document.getElementById('caja-inicial-banco'),
-  document.getElementById('caja-inicial-cuit'),
-  numeroInicial,
-  identificadorInicial
-].forEach(campo => {
-  campo.addEventListener('change', verificarDuplicadoValorInicial);
-  campo.addEventListener('blur', verificarDuplicadoValorInicial);
-});
-
-const formularioInicial = document.getElementById('caja-inicial-form');
-
-formularioInicial.addEventListener('submit', async (e) => {
-  e.preventDefault();
-
-  const boton = document.getElementById('caja-inicial-guardar');
-  const aviso = document.getElementById('caja-inicial-aviso');
-
-  const tipo = tipoInicial.value;
-  const importe = Number(document.getElementById('caja-inicial-importe').value);
-
-  const datos = {
-  p_cliente_id: Number(document.getElementById('caja-inicial-cliente').value),
-  p_medio_pago: tipo,
-  p_importe: importe,
-  p_titular: document.getElementById('caja-inicial-titular').value.trim(),
-  p_cuit_titular: document.getElementById('caja-inicial-cuit').value.trim() || null,
-  p_banco: document.getElementById('caja-inicial-banco').value.trim(),
-  p_numero_cuenta_titular: cuentaTitularInicial.value.trim() || null,
-  p_numero_cheque: tipo === 'cheque' ? numeroInicial.value.trim() : null,
-  p_identificador_echeq: tipo === 'echeq' ? identificadorInicial.value.trim() : null,
-  p_fecha_emision: document.getElementById('caja-inicial-emision').value || null,
-  p_fecha_cobro: document.getElementById('caja-inicial-cobro').value,
-  p_observaciones: document.getElementById('caja-inicial-observaciones').value.trim() || null
-};
-
-  if (!datos.p_cliente_id || !Number.isFinite(importe) || importe <= 0) {
-    aviso.textContent = 'Seleccioná un cliente e ingresá un importe válido.';
-    return;
-  }
-
-  boton.disabled = true;
-  boton.textContent = 'Guardando…';
-  aviso.textContent = '';
-
-  try {
-    const { data, error } = await sb.rpc(
-      'registrar_valor_inicial_caja',
-      datos
-    );
-
-    if (error) throw error;
-
-    aviso.textContent = `Valor guardado correctamente. Número de registro: ${data}.`;
-
-formularioInicial.reset();
-actualizarCamposValorInicial();
-
-await cargarCarteraCheques();
-await cargarResumenCaja();
-
-  } catch (error) {
-    console.error('Error al guardar valor inicial:', error);
-    aviso.textContent = error.message || 'No se pudo guardar el valor.';
-  } finally {
-    boton.disabled = false;
-    boton.textContent = 'Guardar en cartera';
-  }
-});
 async function cargarLibroCaja(moneda) {
   const esUSD = moneda === 'USD';
   const filasId = esUSD ? 'caja-usd-filas' : 'caja-efectivo-filas';
@@ -4652,8 +4425,8 @@ function alternarPanelCaja(id) {
   [
     'caja-panel-cobro',
     'caja-panel-egreso',
-      'caja-panel-efectivo',
-  'caja-panel-usd',
+    'caja-panel-efectivo',
+    'caja-panel-usd',
     'caja-panel-transferencia',
     'caja-panel-cheques',
     'caja-panel-echeqs',
@@ -4664,40 +4437,33 @@ function alternarPanelCaja(id) {
     if (otro) otro.hidden = true;
   });
 
-    panel.hidden = !mostrar;
+  panel.hidden = !mostrar;
 
-  const formularioInicial = document.getElementById('caja-cartera-inicial-contenido');
+  const carteraInicial = document.getElementById('caja-cartera-inicial-contenido');
 
-  if (formularioInicial) {
-    const mostrarFormularioInicial =
+  if (carteraInicial) {
+    const mostrarCartera =
       mostrar &&
       (id === 'caja-panel-cheques' || id === 'caja-panel-echeqs');
 
-    formularioInicial.hidden = !mostrarFormularioInicial;
+    carteraInicial.hidden = !mostrarCartera;
 
-    if (mostrarFormularioInicial) {
-      tipoInicial.value = id === 'caja-panel-echeqs' ? 'echeq' : 'cheque';
-      actualizarCamposValorInicial();
-       document.getElementById('caja-seccion-historial-cheques').hidden =
-  id !== 'caja-panel-cheques';
+    if (mostrarCartera) {
+      document.getElementById('caja-seccion-historial-cheques').hidden =
+        id !== 'caja-panel-cheques';
 
-document.getElementById('caja-seccion-historial-echeqs').hidden =
-  id !== 'caja-panel-echeqs';
-      const opcionCheque = tipoInicial.querySelector('option[value="cheque"]');
-const opcionEcheq = tipoInicial.querySelector('option[value="echeq"]');
-
-if (opcionCheque) opcionCheque.hidden = id !== 'caja-panel-cheques';
-if (opcionEcheq) opcionEcheq.hidden = id !== 'caja-panel-echeqs';
+      document.getElementById('caja-seccion-historial-echeqs').hidden =
+        id !== 'caja-panel-echeqs';
     }
   }
 
   if (panelInicio) {
     panelInicio.hidden = !!mostrar;
   }
+
   cajaPanelActivo = mostrar ? id : null;
   guardarEstadoNavegacion();
 }
-
 document.getElementById('btn-mostrar-cobro').addEventListener('click', () => {
   alternarPanelCaja('caja-panel-cobro');
 });
@@ -6189,7 +5955,7 @@ async function cargarCarteraCheques(tipo = null) {
   // Valores de cobros normales
   const { data: valoresNormales, error: errorNormales } = await sb
     .from('caja_cobro_valores')
-    .select('id,cobro_id,medio_pago,importe,titular,banco,numero_cheque,identificador_echeq,fecha_vencimiento,estado,observaciones')
+    .select('id,cobro_id,medio_pago,importe,titular,numero_cuenta_titular,banco,numero_cheque,identificador_echeq,fecha_vencimiento,estado,observaciones')
     .in('estado', ['recibido', 'depositado'])
     .eq('medio_pago', tipo)
     .order('fecha_vencimiento', { ascending: true });
@@ -6206,7 +5972,7 @@ async function cargarCarteraCheques(tipo = null) {
   // Valores iniciales
   const { data: valoresIniciales, error: errorIniciales } = await sb
     .from('caja_valores_iniciales')
-    .select('id,cliente_id,medio_pago,importe,titular,banco,numero_cheque,identificador_echeq,fecha_cobro,estado,observaciones')
+   .select('id,cliente_id,medio_pago,importe,titular,numero_cuenta_titular,banco,numero_cheque,identificador_echeq,fecha_cobro,estado,observaciones')
     .in('estado', ['recibido', 'depositado'])
     .eq('medio_pago', tipo)
     .order('fecha_cobro', { ascending: true });
@@ -6297,6 +6063,7 @@ const nombres = new Map(
             <th>Tipo</th>
             <th>Cliente</th>
             <th>Titular</th>
+            <th>N.º de cuenta</th>
             <th>Banco</th>
             <th>Número / ID</th>
             <th>Fecha de cobro</th>
@@ -6322,9 +6089,10 @@ const nombres = new Map(
                     ? 'E-cheq'
                     : 'Cheque'}
                 </td>
-                <td>${esc(cliente)}</td>
-                <td>${esc(v.titular || '—')}</td>
-                <td>${esc(v.banco || '—')}</td>
+               <td>${esc(cliente)}</td>
+<td>${esc(v.titular || '—')}</td>
+<td>${esc(v.numero_cuenta_titular || '—')}</td>
+<td>${esc(v.banco || '—')}</td>
                 <td>${esc(
                   v.numero_cheque ||
                   v.identificador_echeq ||
@@ -6691,8 +6459,8 @@ console.log('HISTORIAL: inicio', tipo);
   const { data: normales, error: errorNormales } = await sb
     .from('caja_cobro_valores')
     .select(`
-      id,cobro_id,medio_pago,importe,titular,banco,
-      numero_cheque,identificador_echeq,fecha_vencimiento,estado
+      id,cobro_id,medio_pago,importe,titular,numero_cuenta_titular,banco,
+numero_cheque,identificador_echeq,fecha_vencimiento,estado
     `)
     .eq('medio_pago', tipo)
     .order('id', { ascending: false });
@@ -6710,8 +6478,8 @@ console.log('HISTORIAL: inicio', tipo);
   const { data: iniciales, error: errorIniciales } = await sb
     .from('caja_valores_iniciales')
     .select(`
-      id,cliente_id,medio_pago,importe,titular,banco,
-      numero_cheque,identificador_echeq,fecha_cobro,estado
+    id,cliente_id,medio_pago,importe,titular,numero_cuenta_titular,banco,
+numero_cheque,identificador_echeq,fecha_cobro,estado
     `)
     .eq('medio_pago', tipo)
     .order('id', { ascending: false });
@@ -6758,7 +6526,7 @@ console.log('HISTORIAL: inicio', tipo);
   if (cobroIds.length) {
     const { data: cobros, error } = await sb
       .from('caja_cobros')
-      .select('id,cliente_id')
+     .select('id,cliente_id,creado_en')
       .in('id', cobroIds);
 
     if (error) {
@@ -6781,7 +6549,31 @@ console.log('HISTORIAL: inicio', tipo);
 const nombres = new Map(
   listaClientes.map(c => [Number(c.id), c.nombre])
 );
+const registros = lista.map(v => {
+  const cobro = v.origen === 'normal'
+    ? cobrosMap.get(Number(v.cobro_id))
+    : null;
 
+  const clienteId = v.origen === 'normal'
+    ? cobro?.cliente_id
+    : v.cliente_id;
+
+  const fechaCobro = v.origen === 'normal'
+    ? cobro?.creado_en
+    : v.fecha_cobro;
+
+  return {
+    ...v,
+    clienteNombre: nombres.get(Number(clienteId)) || 'Cliente',
+    fechaFiltro: fechaCobro
+      ? new Date(fechaCobro).toLocaleDateString('sv-SE')
+      : '',
+    numeroFiltro: String(
+      v.numero_cheque || v.identificador_echeq || ''
+    ).toLowerCase(),
+    importeFiltro: Number(v.importe) || 0
+  };
+});
   const idsNormales = lista
     .filter(v => v.origen === 'normal')
     .map(v => Number(v.id));
@@ -6845,23 +6637,97 @@ console.log('HISTORIAL: funciones disponibles', {
 });
 
 try {
-    historial.innerHTML = `
+   historial.innerHTML = `
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:15px;padding:12px;background:#f8fafc;border-radius:10px">
+
+      <div>
+        <label>Número / ID</label>
+        <input
+  type="text"
+  id="hist-filtro-numero"
+  list="hist-sugerencias-numeros"
+  placeholder="Buscar número..."
+  style="display:block;max-width:170px"
+>
+<datalist id="hist-sugerencias-numeros"></datalist>
+      </div>
+
+      <div>
+        <label>Cliente</label>
+        <input
+  type="text"
+  id="hist-filtro-cliente"
+  list="hist-sugerencias-clientes"
+  placeholder="Buscar cliente..."
+  style="display:block;max-width:190px"
+>
+<datalist id="hist-sugerencias-clientes"></datalist>
+      </div>
+
+     <div>
+  <label>Fecha desde</label>
+  <input
+    type="text"
+    id="hist-filtro-desde"
+    list="hist-sugerencias-fechas-desde"
+    placeholder="AAAA-MM-DD"
+    style="display:block;max-width:150px"
+  >
+  <datalist id="hist-sugerencias-fechas-desde"></datalist>
+</div>
+
+      <div>
+  <label>Fecha hasta</label>
+  <input
+    type="text"
+    id="hist-filtro-hasta"
+    list="hist-sugerencias-fechas-hasta"
+    placeholder="AAAA-MM-DD"
+    style="display:block;max-width:150px"
+  >
+  <datalist id="hist-sugerencias-fechas-hasta"></datalist>
+</div>
+
+     <div>
+  <label>Importe</label>
+  <input
+    type="number"
+    id="hist-filtro-importe"
+    list="hist-sugerencias-importes"
+    min="0"
+    step="0.01"
+    placeholder="Buscar importe..."
+    style="display:block;max-width:150px"
+  >
+  <datalist id="hist-sugerencias-importes"></datalist>
+</div>
+
+      <button type="button" id="hist-limpiar-filtros" class="btn sec chico">
+        Limpiar filtros
+      </button>
+
+    </div>
+
     <div style="overflow-x:auto">
       <table>
         <thead>
-          <tr>
-            <th>Origen</th>
-            <th>Cliente</th>
-            <th>Número / ID</th>
-            <th>Banco</th>
-            <th>Importe</th>
-            <th>Estado</th>
-            <th>Movimientos</th>
-            <th>Acciones</th>
-          </tr>
+         <tr>
+  <th>Origen</th>
+  <th>Tipo</th>
+  <th>Cliente</th>
+  <th>Titular</th>
+  <th>N.º de cuenta</th>
+  <th>Banco</th>
+  <th>Número / ID</th>
+  <th>Fecha de cobro</th>
+  <th>Importe</th>
+  <th>Estado</th>
+  <th>Movimientos</th>
+  <th>Acción</th>
+</tr>
         </thead>
         <tbody>
-          ${lista.map(v => {
+          ${registros.map(v => {
             const cobro = v.origen === 'normal'
               ? cobrosMap.get(Number(v.cobro_id))
               : null;
@@ -6883,15 +6749,23 @@ try {
                 String(a.fecha).localeCompare(String(b.fecha))
               );
 
-            return `
-              <tr>
-                <td>${v.origen === 'inicial' ? 'Inicial' : 'Cobro SGV'}</td>
-                <td>${esc(cliente)}</td>
-                <td>${esc(v.numero_cheque || v.identificador_echeq || '—')}</td>
-                <td>${esc(v.banco || '—')}</td>
-                <td class="num">${dinero(v.importe)}</td>
-                <td>${esc(v.estado)}</td>
-                <td>
+            const fechaCobro = v.origen === 'normal'
+  ? cobro?.creado_en
+  : v.fecha_cobro;
+
+return `
+  <tr>
+    <td>${v.origen === 'inicial' ? 'Inicial' : 'Cobro SGV'}</td>
+    <td>${esEcheq ? 'E-cheq' : 'Cheque'}</td>
+    <td>${esc(cliente)}</td>
+<td>${esc(v.titular || '—')}</td>
+<td>${esc(v.numero_cuenta_titular || '—')}</td>
+<td>${esc(v.banco || '—')}</td>
+    <td>${esc(v.numero_cheque || v.identificador_echeq || '—')}</td>
+    <td>${formatoFecha(fechaCobro)}</td>
+    <td class="num">${dinero(v.importe)}</td>
+    <td>${esc(v.estado)}</td>
+    <td>
                   ${
                     historialValor.length
                       ? historialValor.map(m => `
@@ -6937,6 +6811,121 @@ try {
       </table>
     </div>
   `;
+const sugerenciasImportes = [
+  ...new Set(
+    registros.map(v => v.importeFiltro)
+  )
+].sort((a, b) => a - b);
+
+document.getElementById('hist-sugerencias-importes').innerHTML =
+  sugerenciasImportes.map(importe =>
+    `<option value="${importe}"></option>`
+  ).join('');
+  const sugerenciasNumeros = [
+  ...new Set(
+    registros
+      .map(v => v.numero_cheque || v.identificador_echeq || '')
+      .filter(Boolean)
+      .map(String)
+  )
+].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+
+document.getElementById('hist-sugerencias-numeros').innerHTML =
+  sugerenciasNumeros.map(numero =>
+    `<option value="${esc(numero)}"></option>`
+  ).join('');
+  const sugerenciasClientes = [
+  ...new Set(
+    registros
+      .map(v => v.clienteNombre)
+      .filter(nombre => nombre && nombre !== 'Cliente')
+  )
+].sort((a, b) => a.localeCompare(b, 'es'));
+
+document.getElementById('hist-sugerencias-clientes').innerHTML =
+  sugerenciasClientes.map(nombre =>
+    `<option value="${esc(nombre)}"></option>`
+  ).join('');
+
+  const sugerenciasFechas = [
+  ...new Set(
+    registros
+      .map(v => v.fechaFiltro)
+      .filter(Boolean)
+  )
+].sort((a, b) => b.localeCompare(a));
+
+document.getElementById('hist-sugerencias-fechas-desde').innerHTML =
+  sugerenciasFechas.map(fecha =>
+    `<option value="${fecha}"></option>`
+  ).join('');
+
+document.getElementById('hist-sugerencias-fechas-hasta').innerHTML =
+  sugerenciasFechas.map(fecha =>
+    `<option value="${fecha}"></option>`
+  ).join('');
+  const aplicarFiltrosHistorial = () => {
+    const numero = document.getElementById('hist-filtro-numero').value
+      .trim().toLowerCase();
+
+    const cliente = document.getElementById('hist-filtro-cliente').value
+      .trim().toLowerCase();
+
+    const desde = document.getElementById('hist-filtro-desde').value;
+    const hasta = document.getElementById('hist-filtro-hasta').value;
+
+   const importeTexto = document.getElementById('hist-filtro-importe').value.trim();
+const importe = importeTexto === '' ? null : Number(importeTexto);
+
+    const filtrados = registros.filter(v => {
+      if (numero && !v.numeroFiltro.includes(numero)) return false;
+
+      if (
+        cliente &&
+        !v.clienteNombre.toLowerCase().includes(cliente)
+      ) return false;
+
+      if (desde && (!v.fechaFiltro || v.fechaFiltro < desde)) return false;
+      if (hasta && (!v.fechaFiltro || v.fechaFiltro > hasta)) return false;
+
+    if (importe !== null && v.importeFiltro !== importe) return false;
+
+      return true;
+    });
+
+    const filas = historial.querySelectorAll('tbody tr');
+
+    filas.forEach((fila, i) => {
+      fila.hidden = !filtrados.includes(registros[i]);
+    });
+  };
+
+  [
+    'hist-filtro-numero',
+    'hist-filtro-cliente',
+    'hist-filtro-desde',
+    'hist-filtro-hasta',
+   'hist-filtro-importe'
+  ].forEach(id => {
+    document.getElementById(id).addEventListener('input', aplicarFiltrosHistorial);
+    document.getElementById(id).addEventListener('change', aplicarFiltrosHistorial);
+  });
+
+  document.getElementById('hist-limpiar-filtros').onclick = () => {
+    [
+      'hist-filtro-numero',
+      'hist-filtro-cliente',
+      'hist-filtro-desde',
+      'hist-filtro-hasta',
+      'hist-filtro-min',
+      'hist-filtro-max'
+    ].forEach(id => {
+      document.getElementById(id).value = '';
+    });
+
+    aplicarFiltrosHistorial();
+  };
+
   historial.querySelectorAll('.caja-historial-rechazar').forEach(b => {
   b.onclick = async () => {
     const id = Number(b.dataset.id);

@@ -14853,47 +14853,77 @@ function actualizarCondicionPago() {
 selectorCliente.addEventListener('change', actualizarCondicionPago);
       selectorCliente.addEventListener('change', cargarPreciosCliente);
 
-      const actualizarAvisosStock = () => {
-        const filas = [...items.querySelectorAll('.item-form-grid')];
+    
+const actualizarAvisosStock = () => {
+  const filas = [...items.querySelectorAll('.item-form-grid')];
 
-        filas.forEach(fila => {
-          const nombre = fila.querySelector('.prod').value.trim().toUpperCase();
-          const cantidad = Number(fila.querySelector('.cant').value);
-          const producto = productosLista.find(
-            x => x.nombre.toUpperCase() === nombre
-          );
+  // Minikits sin rampa: consultar el stock del minikit con rampa.
+  const equivalenciasMinikit = {
+    32: 33,
+    39: 40,
+    42: 43
+  };
 
-          let avisoStock = fila.querySelector('.stock-info');
+  filas.forEach(fila => {
+    const nombre = fila.querySelector('.prod').value.trim().toUpperCase();
+    const cantidad = Number(fila.querySelector('.cant').value);
 
-          if (!avisoStock) {
-            avisoStock = document.createElement('div');
-            avisoStock.className = 'stock-info';
-            avisoStock.style.gridColumn = '1 / -1';
-            fila.appendChild(avisoStock);
-          }
+    const producto = productosLista.find(
+      x => x.nombre.toUpperCase() === nombre
+    );
 
-          if (!producto || !Number.isFinite(cantidad) || cantidad <= 0) {
-            avisoStock.innerHTML = '';
-            return;
-          }
+    let avisoStock = fila.querySelector('.stock-info');
 
-          const totalPedido = filas.reduce((total, otraFila) => {
-            const nombreOtra = otraFila.querySelector('.prod').value.trim().toUpperCase();
-            const cantidadOtra = Number(otraFila.querySelector('.cant').value);
-            return nombreOtra === nombre && Number.isFinite(cantidadOtra) && cantidadOtra > 0
-              ? total + cantidadOtra
-              : total;
-          }, 0);
+    if (!avisoStock) {
+      avisoStock = document.createElement('div');
+      avisoStock.className = 'stock-info';
+      avisoStock.style.gridColumn = '1 / -1';
+      fila.appendChild(avisoStock);
+    }
 
-          if (totalPedido > Number(producto.stock)) {
-            avisoStock.innerHTML =
-              `<div class="msg err">⚠️ Stock insuficiente: hay ${producto.stock} unidades y el pedido requiere ${totalPedido}. Podés continuar, pero el stock quedará negativo si se entrega sin reposición.</div>`;
-          } else {
-            avisoStock.innerHTML =
-              `<small>Stock disponible: ${producto.stock} unidades</small>`;
-          }
-        });
-      };
+    if (!producto || !Number.isFinite(cantidad) || cantidad <= 0) {
+      avisoStock.innerHTML = '';
+      return;
+    }
+
+    const totalPedido = filas.reduce((total, otraFila) => {
+      const nombreOtra = otraFila.querySelector('.prod').value.trim().toUpperCase();
+      const cantidadOtra = Number(otraFila.querySelector('.cant').value);
+
+      return nombreOtra === nombre &&
+        Number.isFinite(cantidadOtra) &&
+        cantidadOtra > 0
+        ? total + cantidadOtra
+        : total;
+    }, 0);
+
+    // Determinar si corresponde consultar un minikit con rampa.
+    const productoEquivalenteId = equivalenciasMinikit[Number(producto.id)];
+
+    let stockDisponible = Number(producto.stock) || 0;
+    let textoStock = `Stock disponible: ${stockDisponible} unidades`;
+
+    if (productoEquivalenteId) {
+      const equivalente = productosLista.find(
+        x => Number(x.id) === productoEquivalenteId
+      );
+
+      stockDisponible = equivalente
+        ? Number(equivalente.stock) || 0
+        : 0;
+
+      textoStock = `Stock disponible para conversión: ${stockDisponible} unidades del minikit con rampa`;
+    }
+
+    if (totalPedido > stockDisponible) {
+      avisoStock.innerHTML =
+        `<div class="msg err">⚠️ Stock insuficiente: hay ${stockDisponible} unidades disponibles${productoEquivalenteId ? ' del minikit con rampa' : ''} y el pedido requiere ${totalPedido}. Podés continuar, pero el stock quedará negativo si se entrega sin reposición.</div>`;
+    } else {
+      avisoStock.innerHTML =
+        `<small>${textoStock}</small>`;
+    }
+  });
+};
 
 
 

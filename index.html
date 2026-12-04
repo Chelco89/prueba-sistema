@@ -1342,6 +1342,13 @@ if (vista === 'deposito' && pedidoDepositoActivo) {
   data-nombre="${esc(lista.nombre)}">
   Editar precios
 </button>
+<button
+  type="button"
+  class="btn chico lp-ver"
+  data-id="${lista.id}"
+  data-nombre="${esc(lista.nombre)}">
+  Ver / imprimir
+</button>
             <button
               type="button"
               class="btn chico sec lp-toggle"
@@ -1381,6 +1388,12 @@ if (vista === 'deposito' && pedidoDepositoActivo) {
             b.dataset.nombre
           );
         });
+        resultado.querySelectorAll('.lp-ver').forEach(b => {
+  b.onclick = () => verListaPrecios(
+    b.dataset.id,
+    b.dataset.nombre
+  );
+});
         resultado.querySelectorAll('.lp-nombre').forEach(b => {
           b.onclick = async () => {
             const nombreActual = b.dataset.nombre;
@@ -1472,9 +1485,177 @@ if (vista === 'deposito' && pedidoDepositoActivo) {
       await cargarListas();
     }
 
+async function verListaPrecios(id, nombre) {
+  // Abrir la ventana inmediatamente para evitar bloqueos del navegador.
+  const ventana = window.open('', '_blank');
+
+  if (!ventana) {
+    alert('El navegador bloqueó la ventana. Permití las ventanas emergentes para este sitio.');
+    return;
+  }
+
+  ventana.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <title>Lista de precios - ${esc(nombre)}</title>
+      <style>
+        body {
+          font-family: Arial, sans-serif;
+          margin: 35px;
+          color: #222;
+        }
+
+        h1 {
+          font-size: 24px;
+          margin-bottom: 5px;
+        }
+
+        .fecha {
+          color: #666;
+          margin-bottom: 25px;
+          font-size: 13px;
+        }
+
+        table {
+          width: 100%;
+          border-collapse: collapse;
+        }
+
+        th, td {
+          padding: 10px;
+          border-bottom: 1px solid #ddd;
+          text-align: left;
+        }
+
+        th {
+          background: #f0f0f0;
+        }
+
+        td.precio {
+          text-align: right;
+          white-space: nowrap;
+        }
+
+        .acciones {
+          margin-bottom: 25px;
+        }
+
+        button {
+          padding: 10px 18px;
+          cursor: pointer;
+        }
+
+        @media print {
+          body {
+            margin: 10mm;
+          }
+
+          .acciones {
+            display: none;
+          }
+
+          tr {
+            page-break-inside: avoid;
+          }
+        }
+      </style>
+    </head>
+    <body>
+      <p>Cargando lista de precios...</p>
+    </body>
+    </html>
+  `);
+  ventana.document.close();
+
+  const { data: precios, error: errorPrecios } = await sb
+    .from('lista_precios_items')
+    .select('producto_id,precio')
+    .eq('lista_precio_id', Number(id));
+
+  if (errorPrecios) {
+    ventana.document.body.innerHTML =
+      '<p>No se pudieron cargar los precios.</p>';
+    return;
+  }
+
+  const ids = [...new Set((precios || []).map(p => p.producto_id))];
+
+  let productos = [];
+
+  if (ids.length) {
+    const { data, error } = await sb
+      .from('productos')
+      .select('id,nombre')
+      .in('id', ids);
+
+    if (error) {
+      ventana.document.body.innerHTML =
+        '<p>No se pudieron cargar los productos.</p>';
+      return;
+    }
+
+    productos = data || [];
+  }
+
+  const productosPorId = new Map(
+    productos.map(p => [String(p.id), p.nombre])
+  );
+
+  const filas = (precios || [])
+    .filter(p => productosPorId.has(String(p.producto_id)))
+    .sort((a, b) =>
+      productosPorId.get(String(a.producto_id))
+        .localeCompare(
+          productosPorId.get(String(b.producto_id)),
+          'es'
+        )
+    );
+
+  const filasHTML = filas.map(p => `
+    <tr>
+      <td>${esc(productosPorId.get(String(p.producto_id)))}</td>
+     <td class="precio">$${Number(p.precio).toLocaleString('es-AR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+})}</td>
+    </tr>
+  `).join('');
+
+  ventana.document.body.innerHTML = `
+    <div class="acciones">
+      <button onclick="window.print()">
+        Imprimir / Guardar como PDF
+      </button>
+    </div>
+
+    <h1>Lista de precios: ${esc(nombre)}</h1>
+    <div class="fecha">
+      Distribuidora SGV · ${new Date().toLocaleDateString('es-AR')}
+    </div>
+
+    ${
+      filas.length
+        ? `
+          <table>
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th style="text-align:right">Precio</th>
+              </tr>
+            </thead>
+            <tbody>${filasHTML}</tbody>
+          </table>
+        `
+        : '<p>Esta lista todavía no tiene productos con precios cargados.</p>'
+    }
+  `;
+}
+
     /* ---------- EDITAR PRECIOS DE UNA LISTA ---------- */
     async function editarPreciosLista(id, nombre) {
-      const c = document.getElementById('contenido');
+      const c = document.getElementById('gestion-contenido');
 
       c.innerHTML = `
     <div class="panel">
@@ -1498,11 +1679,34 @@ if (vista === 'deposito' && pedidoDepositoActivo) {
       </div>
 
       <form id="lp-precios-form" hidden>
-        <div id="lp-precios-listado"></div>
-        <button class="btn" type="submit" id="lp-precios-guardar">
-          Guardar precios
-        </button>
-      </form>
+
+  <div style="margin-bottom:15px">
+    <button type="button" class="btn sec chico" id="lp-agregar-producto">
+      + Agregar producto
+    </button>
+
+    <div id="lp-agregar-contenedor" hidden
+      style="margin-top:12px">
+
+      <div class="dato">
+        <label for="lp-nuevo-producto">Seleccionar producto</label>
+        <select id="lp-nuevo-producto">
+          <option value="">Elegí un producto...</option>
+        </select>
+      </div>
+
+      <button type="button" class="btn chico" id="lp-confirmar-agregar">
+        Incorporar producto
+      </button>
+    </div>
+  </div>
+
+  <div id="lp-precios-listado"></div>
+
+  <button class="btn" type="submit" id="lp-precios-guardar">
+    Guardar precios
+  </button>
+</form>
     </div>
   `;
 
@@ -1545,53 +1749,143 @@ if (vista === 'deposito' && pedidoDepositoActivo) {
         ])
       );
 
-      listado.innerHTML = productos.length
-        ? productos.map(p => {
-          const clave = String(p.id);
-          const incluido = preciosPorProducto.has(clave);
-          const actual = preciosPorProducto.get(clave);
+    const productosConPrecio = productos.filter(p =>
+  preciosPorProducto.has(String(p.id))
+);
 
-          return `
-          <div class="fila">
-            <div class="dato">
-              <b>${esc(p.nombre)}</b>
-              <small>
-                ${incluido ? 'Incluido en esta lista' : 'No incluido'}
-              </small>
-            </div>
+listado.innerHTML = productosConPrecio.length
+  ? productosConPrecio.map(p => {
+      const clave = String(p.id);
+      const actual = preciosPorProducto.get(clave);
 
-            <div class="dato">
-              <label for="lp-precio-${p.id}">Precio ($)</label>
-              <input
-                id="lp-precio-${p.id}"
-                class="lp-precio-input"
-                data-producto-id="${p.id}"
-                type="number"
-                min="0"
-                step="0.01"
-                value="${incluido ? actual : ''}"
-                data-original="${incluido ? actual : ''}"
-                placeholder="Sin precio cargado"
-              >
-            </div>
-
-            ${incluido
-              ? `<button
-                    type="button"
-                    class="btn sec chico lp-quitar"
-                    data-producto-id="${p.id}"
-                    data-producto-nombre="${esc(p.nombre)}">
-                    Quitar de esta lista
-                  </button>`
-              : ''
-            }
+      return `
+        <div class="fila">
+          <div class="dato">
+            <b>${esc(p.nombre)}</b>
+            <small>Incluido en esta lista</small>
           </div>
-        `;
-        }).join('')
-        : '<p class="vacio">No hay productos activos.</p>';
+
+          <div class="dato">
+            <label for="lp-precio-${p.id}">Precio ($)</label>
+            <input
+              id="lp-precio-${p.id}"
+              class="lp-precio-input"
+              data-producto-id="${p.id}"
+              type="number"
+              min="0"
+              step="0.01"
+              value="${actual}"
+              data-original="${actual}"
+            >
+          </div>
+
+          <button
+            type="button"
+            class="btn sec chico lp-quitar"
+            data-producto-id="${p.id}"
+            data-producto-nombre="${esc(p.nombre)}">
+            Quitar de esta lista
+          </button>
+        </div>
+      `;
+    }).join('')
+  : '<p class="vacio">Esta lista todavía no tiene productos con precios.</p>';
 
       cargando.textContent = '';
       formulario.hidden = false;
+      const botonAgregar = document.getElementById('lp-agregar-producto');
+const contenedorAgregar = document.getElementById('lp-agregar-contenedor');
+const selectorNuevo = document.getElementById('lp-nuevo-producto');
+const confirmarAgregar = document.getElementById('lp-confirmar-agregar');
+
+botonAgregar.onclick = () => {
+  contenedorAgregar.hidden = !contenedorAgregar.hidden;
+
+  if (!contenedorAgregar.hidden) {
+    const yaIncluidos = new Set(
+      [...listado.querySelectorAll('.lp-precio-input')]
+        .map(input => String(input.dataset.productoId))
+    );
+
+    const disponibles = productos.filter(p =>
+      !yaIncluidos.has(String(p.id))
+    );
+
+    selectorNuevo.innerHTML =
+      '<option value="">Elegí un producto...</option>' +
+      disponibles.map(p => `
+        <option value="${p.id}">${esc(p.nombre)}</option>
+      `).join('');
+
+    if (!disponibles.length) {
+      selectorNuevo.innerHTML =
+        '<option value="">No hay más productos disponibles</option>';
+    }
+  }
+};
+
+confirmarAgregar.onclick = () => {
+  const productoId = Number(selectorNuevo.value);
+
+  if (!productoId) {
+    alert('Seleccioná un producto.');
+    return;
+  }
+
+  const producto = productos.find(p => p.id === productoId);
+
+  if (!producto) return;
+
+  const yaExiste = listado.querySelector(
+    `.lp-precio-input[data-producto-id="${productoId}"]`
+  );
+
+  if (yaExiste) {
+    alert('Ese producto ya está en la lista.');
+    return;
+  }
+
+  listado.insertAdjacentHTML('beforeend', `
+    <div class="fila">
+      <div class="dato">
+        <b>${esc(producto.nombre)}</b>
+        <small>Nuevo producto</small>
+      </div>
+
+      <div class="dato">
+        <label for="lp-precio-${producto.id}">Precio ($)</label>
+        <input
+          id="lp-precio-${producto.id}"
+          class="lp-precio-input"
+          data-producto-id="${producto.id}"
+          data-original=""
+          type="number"
+          min="0"
+          step="0.01"
+          placeholder="Ingresar precio"
+          required
+        >
+      </div>
+
+      <button
+        type="button"
+        class="btn sec chico lp-descartar">
+        Quitar
+      </button>
+    </div>
+  `);
+
+  contenedorAgregar.hidden = true;
+  selectorNuevo.value = '';
+};
+
+listado.addEventListener('click', e => {
+  const boton = e.target.closest('.lp-descartar');
+
+  if (boton) {
+    boton.closest('.fila').remove();
+  }
+});
 
       listado.querySelectorAll('.lp-quitar').forEach(b => {
         b.onclick = async () => {
@@ -2478,7 +2772,7 @@ function vistaMenuCuentasCorrientes() {
       });
     }
 
-async function vistaProveedores() {
+async function vistaProveedores(proveedorIdSeleccionado = null) {
   const c = document.getElementById('contenido');
 
   if (!['ventas', 'admin', 'supervisor'].includes(perfil.rol)) {
@@ -2500,13 +2794,30 @@ async function vistaProveedores() {
     String(fechaLocal.getDate()).padStart(2, '0')
   ].join('-');
 
-  // Buscar la cuenta de MEGA.
-  const { data: proveedor, error: errorProveedor } = await sb
+    // Buscar todos los proveedores activos.
+  const { data: proveedores, error: errorProveedor } = await sb
     .from('proveedores')
     .select('id,nombre,saldo_inicial,saldo_inicial_cargado')
-    .eq('nombre', 'MEGA')
     .eq('activo', true)
-    .maybeSingle();
+    .order('nombre', { ascending: true });
+
+  if (errorProveedor || !proveedores || proveedores.length === 0) {
+    c.innerHTML = `<div class="panel">
+      Error al cargar proveedores: ${esc(errorProveedor?.message || 'No hay proveedores activos.')}
+    </div>`;
+    return;
+  }
+
+  // Seleccionar el proveedor solicitado o abrir MEGA inicialmente.
+const proveedor = proveedorIdSeleccionado
+  ? proveedores.find(p => Number(p.id) === Number(proveedorIdSeleccionado))
+  : proveedores.find(p => p.nombre.trim().toUpperCase() === 'MEGA')
+    || proveedores[0];
+
+if (!proveedor) {
+  c.innerHTML = '<div class="panel">El proveedor seleccionado ya no está disponible.</div>';
+  return;
+}
 
  if (errorProveedor || !proveedor) {
   c.innerHTML = `<div class="panel">
@@ -2572,14 +2883,19 @@ const filas = movimientosOrdenados.map(m => {
   }).join('');
 
   const saldoActual = saldo;
+  const opcionesProveedores = proveedores.map(p => `
+  <option value="${p.id}" ${Number(p.id) === Number(proveedor.id) ? 'selected' : ''}>
+    ${esc(p.nombre)}
+  </option>
+`).join('');
   const formularioSaldoInicial = proveedor.saldo_inicial_cargado
   ? ''
   : `
     <div class="panel" style="margin:16px 0">
-      <h3>Cargar saldo inicial de MEGA</h3>
+      <h3>Cargar saldo inicial de ${esc(proveedor.nombre)}</h3>
       <p>
         Ingresá el saldo con el que comienza la cuenta.
-        Positivo: deuda con MEGA. Negativo: saldo a favor.
+        Positivo: deuda con ${esc(proveedor.nombre)}. Negativo: saldo a favor.
         También podés ingresar cero.
       </p>
 
@@ -2622,8 +2938,16 @@ const filas = movimientosOrdenados.map(m => {
         ← VOLVER
       </button>
 
-      <h2>Cuenta corriente de proveedores</h2>
-      <p>Registro de presupuestos y pagos realizados a MEGA.</p>
+     <h2>Cuenta corriente de proveedores</h2>
+
+<div style="margin:15px 0;max-width:380px">
+  <label for="prov-seleccionar">Seleccionar proveedor</label>
+  <select id="prov-seleccionar" style="width:100%">
+    ${opcionesProveedores}
+  </select>
+</div>
+
+<p>Registro de presupuestos y pagos del proveedor seleccionado.</p>
       ${formularioSaldoInicial}
 
       <div class="panel" style="margin:16px 0">
@@ -2668,7 +2992,7 @@ const filas = movimientosOrdenados.map(m => {
 
       <div style="display:flex;justify-content:space-between;
         align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0">
-        <h3>Libro de movimientos · MEGA</h3>
+        <h3>Libro de movimientos · ${esc(proveedor.nombre)}</h3>
         <div>
           <small>Saldo actual</small>
           <h2>${dinero(saldoActual)}</h2>
@@ -2704,6 +3028,9 @@ const filas = movimientosOrdenados.map(m => {
   document.getElementById('btn-volver-cta').onclick = () => {
   vistaMenuCuentasCorrientes();
 };
+document.getElementById('prov-seleccionar').onchange = e => {
+  vistaProveedores(Number(e.target.value));
+};
   // Confirmar saldo inicial del proveedor.
   const formularioSaldo = document.getElementById(
     'form-saldo-inicial-proveedor'
@@ -2731,7 +3058,7 @@ const filas = movimientosOrdenados.map(m => {
       }
 
       if (!confirm(
-        '¿Confirmás el saldo inicial de MEGA por ' + dinero(importe) + '?\n\n' +
+        '¿Confirmás el saldo inicial de ' + proveedor.nombre + ' por ' + dinero(importe) + '?\n\n' +
         'Esta operación solamente puede realizarse una vez.'
       )) {
         return;
@@ -2780,15 +3107,37 @@ const filas = movimientosOrdenados.map(m => {
     boton.disabled = true;
     boton.textContent = 'Guardando…';
 
-    const { error: errorGuardar } = await sb.rpc(
-      'registrar_presupuesto_proveedor',
-      {
-        p_fecha: fecha,
-        p_comprobante_numero: comprobante,
-        p_importe: importe,
-        p_descripcion: 'Presupuesto MEGA'
-      }
-    );
+   let errorGuardar;
+
+if (proveedor.nombre.trim().toUpperCase() === 'MEGA') {
+  // Mantener exactamente el circuito actual de MEGA.
+  const resultado = await sb.rpc(
+    'registrar_presupuesto_proveedor',
+    {
+      p_fecha: fecha,
+      p_comprobante_numero: comprobante,
+      p_importe: importe,
+      p_descripcion: 'Presupuesto MEGA'
+    }
+  );
+
+  errorGuardar = resultado.error;
+
+} else {
+  // Registrar el presupuesto en el proveedor seleccionado.
+  const resultado = await sb.rpc(
+    'registrar_presupuesto_proveedor_general',
+    {
+      p_proveedor_id: proveedor.id,
+      p_fecha: fecha,
+      p_comprobante_numero: comprobante,
+      p_importe: importe,
+      p_descripcion: 'Presupuesto ' + proveedor.nombre
+    }
+  );
+
+  errorGuardar = resultado.error;
+}
 
     if (errorGuardar) {
       alert('No se pudo guardar el presupuesto: ' + errorGuardar.message);
@@ -2797,8 +3146,8 @@ const filas = movimientosOrdenados.map(m => {
       return;
     }
 
-    alert('Presupuesto registrado correctamente.');
-    await vistaProveedores();
+   alert('Presupuesto registrado correctamente.');
+await vistaProveedores(proveedor.id);
   };
 }
 
@@ -3806,6 +4155,16 @@ total += totalLinea;
         .from('clientes')
         .select('id,nombre,activo,tiene_cuenta_corriente')
         .order('nombre');
+        const { data: proveedores, error: errorProveedores } = await sb
+  .from('proveedores')
+  .select('id,nombre,activo')
+  .eq('activo', true)
+  .order('nombre');
+
+if (errorProveedores) {
+  c.innerHTML = `<div class="panel msg err">${esc(errorProveedores.message)}</div>`;
+  return;
+}
 
       if (errorClientes) {
         c.innerHTML = `<div class="panel msg err">${esc(errorClientes.message)}</div>`;
@@ -4261,10 +4620,15 @@ total += totalLinea;
 
       <label for="caja-egreso-proveedor">Proveedor</label>
       <select id="caja-egreso-proveedor">
-        <option value="1">MEGA</option>
-      </select>
+  <option value="">Seleccionar proveedor...</option>
+  ${(proveedores || []).map(p => `
+    <option value="${Number(p.id)}">${esc(p.nombre)}</option>
+  `).join('')}
+</select>
 
-      <label for="caja-egreso-recibo">Número de recibo de MEGA</label>
+     <label for="caja-egreso-recibo" id="caja-egreso-recibo-label">
+  Número de comprobante
+</label>
       <input
         id="caja-egreso-recibo"
         type="text"
@@ -4322,7 +4686,24 @@ total += totalLinea;
   `;
 const panelCobro = document.getElementById('caja-panel-cobro');
 
+const proveedorPagoSelect = document.getElementById('caja-egreso-proveedor');
+const proveedorReciboLabel = document.getElementById('caja-egreso-recibo-label');
+const proveedorReciboInput = document.getElementById('caja-egreso-recibo');
 
+function actualizarEtiquetaComprobanteProveedor() {
+  const nombre = proveedorPagoSelect.selectedOptions[0]?.textContent.trim();
+
+  proveedorReciboLabel.textContent = nombre
+    ? `Número de comprobante de ${nombre}`
+    : 'Número de comprobante';
+
+  proveedorReciboInput.placeholder = nombre === 'MEGA'
+    ? 'Ej.: 10299'
+    : 'Ingresar número de comprobante';
+}
+
+proveedorPagoSelect.addEventListener('change', actualizarEtiquetaComprobanteProveedor);
+actualizarEtiquetaComprobanteProveedor();
 
 async function cargarLibroCaja(moneda) {
   const esUSD = moneda === 'USD';
@@ -7413,7 +7794,17 @@ formEgreso.onsubmit = async e => {
   );
   const motivo = document.getElementById('caja-egreso-motivo').value.trim();
   const fechaValor = fechaEgreso.value;
-  const numeroRecibo = reciboProveedor.value.trim();
+ const numeroRecibo = reciboProveedor.value.trim();
+
+const proveedorSelect = document.getElementById('caja-egreso-proveedor');
+const proveedorId = Number(proveedorSelect.value);
+
+console.log('DEBUG PAGO PROVEEDOR:', {
+  tipo: tipoEgreso.value,
+  proveedorSeleccionado: proveedorSelect.value,
+  nombreProveedor: proveedorSelect.selectedOptions[0]?.textContent.trim(),
+  proveedorId: proveedorId
+});
 
   if (!['ARS', 'USD'].includes(moneda)) {
     avisoEgreso.innerHTML =
@@ -7421,18 +7812,18 @@ formEgreso.onsubmit = async e => {
     return;
   }
 
-  // Los pagos a MEGA se registran únicamente en pesos.
-  if (esPagoProveedor && moneda !== 'ARS') {
+// Los pagos a proveedores se registran únicamente en pesos.
+if (esPagoProveedor && moneda !== 'ARS') {
     avisoEgreso.innerHTML =
       '<div class="msg err">Los pagos a MEGA solamente se pueden registrar en pesos argentinos (ARS).</div>';
     return;
   }
 
-  if (esPagoProveedor && !numeroRecibo) {
-    avisoEgreso.innerHTML =
-      '<div class="msg err">Ingresá el número de recibo de MEGA.</div>';
-    return;
-  }
+ if (esPagoProveedor && !numeroRecibo) {
+  avisoEgreso.innerHTML =
+    '<div class="msg err">Ingresá el número de comprobante.</div>';
+  return;
+}
 
   if (!Number.isFinite(importe) || importe <= 0) {
     avisoEgreso.innerHTML =
@@ -7451,28 +7842,43 @@ formEgreso.onsubmit = async e => {
   try {
     const fechaISO = new Date(fechaValor).toISOString();
 
-    if (esPagoProveedor) {
-      // Pago a MEGA: Caja y Cuenta Corriente se registran juntos.
-      const { data, error } = await sb.rpc(
-        'registrar_pago_mega_efectivo',
-        {
-          p_comprobante_numero: numeroRecibo,
-          p_importe: importe,
-          p_fecha: fechaISO,
-          p_observaciones: motivo || null
-        }
-      );
+   if (esPagoProveedor) {
+  if (!proveedorId) {
+    avisoEgreso.innerHTML =
+      '<div class="msg err">Seleccioná un proveedor.</div>';
+    return;
+  }
 
-      if (error) {
-        avisoEgreso.innerHTML =
-          `<div class="msg err">No se pudo registrar el pago a MEGA: ${esc(error.message)}</div>`;
-        return;
-      }
+  const esMega = proveedorId === 1;
 
-      avisoEgreso.innerHTML =
-        `<div class="msg ok">Pago a MEGA registrado correctamente. Recibo: ${esc(numeroRecibo)}. Movimiento de Caja: ${esc(String(data.caja_movimiento_id))}.</div>`;
+  const { data, error } = esMega
+    ? await sb.rpc('registrar_pago_mega_efectivo', {
+        p_comprobante_numero: numeroRecibo,
+        p_importe: importe,
+        p_fecha: fechaISO,
+        p_observaciones: motivo || null
+      })
+    : await sb.rpc('registrar_pago_proveedor_efectivo', {
+        p_proveedor_id: proveedorId,
+        p_comprobante_numero: numeroRecibo,
+        p_importe: importe,
+        p_fecha: fechaISO,
+        p_observaciones: motivo || null
+      });
 
-    } else {
+  if (error) {
+    avisoEgreso.innerHTML =
+      `<div class="msg err">No se pudo registrar el pago al proveedor: ${esc(error.message)}</div>`;
+    return;
+  }
+
+  const nombreProveedor =
+    proveedorPagoSelect.selectedOptions[0]?.textContent.trim() || 'proveedor';
+
+  avisoEgreso.innerHTML =
+    `<div class="msg ok">Pago a ${esc(nombreProveedor)} registrado correctamente. Comprobante: ${esc(numeroRecibo)}. Movimiento de Caja: ${esc(String(data.caja_movimiento_id))}.</div>`;
+
+} else {
       // Egreso común: conserva la función y el comportamiento actuales.
       const { data: egresoId, error } = await sb.rpc(
         'registrar_egreso_caja',
@@ -8465,7 +8871,7 @@ c.querySelectorAll('.btn-add-serie').forEach(btn => btn.onclick = async () => {
 
 
           const { data, error: errorEntrega } = await sb.rpc(
-            'confirmar_entrega_pedido',
+            'confirmar_entrega_pedido_con_conversiones',
             {
               p_pedido_id: p.id,
               p_enargas_transferido:
@@ -12566,8 +12972,8 @@ recuperarBorradorIngresoStock();
           Listas de Precios
         </button>
 
-        <button class="pill-btn" data-gestion="proveedores" disabled>
-          Proveedores (próximamente)
+        <button class="pill-btn" data-gestion="proveedores">
+          Proveedores
         </button>
       </div>
 
@@ -12580,7 +12986,10 @@ recuperarBorradorIngresoStock();
     b.onclick = async () => {
       const seccion = b.dataset.gestion;
 
-      if (seccion === 'proveedores') return;
+   if (seccion === 'proveedores') {
+  await vistaGestionProveedores();
+  return;
+}
 
       c.querySelectorAll('[data-gestion]').forEach(btn => {
         btn.classList.toggle('activa', btn === b);
@@ -12600,6 +13009,276 @@ if (seccion === 'listas_precios') {
     };
   });
 }
+
+
+async function vistaGestionProveedores() {
+  const c = document.getElementById('gestion-contenido');
+
+  c.innerHTML = '<div class="panel">Cargando proveedores...</div>';
+
+  if (!['ventas', 'admin', 'supervisor'].includes(perfil.rol)) {
+    c.innerHTML = '<div class="panel">Sin permisos para ver proveedores.</div>';
+    return;
+  }
+
+  const { data: proveedores, error } = await sb
+    .from('proveedores')
+    .select('id,nombre,creado_en')
+    .eq('activo', true)
+    .order('nombre', { ascending: true });
+
+  if (error) {
+    c.innerHTML = `
+      <div class="panel">
+        Error al cargar proveedores: ${esc(error.message)}
+      </div>`;
+    return;
+  }
+
+  const filas = (proveedores || []).map(p => `
+    <tr>
+  <td style="vertical-align:middle;height:48px">${p.id}</td>
+  <td style="vertical-align:middle;height:48px">${esc(p.nombre)}</td>
+  <td style="vertical-align:middle;height:48px">
+    ${p.creado_en
+      ? new Date(p.creado_en).toLocaleDateString('es-AR')
+      : ''}
+  </td>
+ <td style="vertical-align:middle;height:48px;text-align:center">
+  ${p.nombre.trim().toUpperCase() === 'MEGA'
+    ? '<span style="color:#64748b">Protegido</span>'
+    : `
+      <button class="btn secundario btn-editar-proveedor"
+        data-id="${p.id}"
+        style="padding:7px 13px;font-size:13px;display:inline-block;margin:0">
+        Editar
+      </button>
+    `}
+</td>
+</tr>
+  `).join('');
+
+  c.innerHTML = `
+    <div class="panel">
+      <div class="barra">
+        <h2>Proveedores</h2>
+        <button class="btn" id="btn-nuevo-proveedor">
+          + Nuevo proveedor
+        </button>
+      </div>
+
+      <div id="formulario-nuevo-proveedor"
+        style="display:none;margin:16px 0">
+
+        <form id="form-alta-proveedor">
+          <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
+
+            <div style="flex:1;min-width:220px">
+              <label>Nombre del proveedor</label>
+              <input type="text" id="nuevo-proveedor-nombre"
+                maxlength="150" required
+                placeholder="Ingresá el nombre">
+            </div>
+
+            <button type="submit" class="btn">
+              Guardar proveedor
+            </button>
+
+            <button type="button" class="btn secundario"
+              id="btn-cancelar-proveedor">
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div id="formulario-editar-proveedor"
+        style="display:none;margin:16px 0;padding:15px;background:#f8fafc;border-radius:10px">
+
+        <form id="form-editar-proveedor">
+          <input type="hidden" id="editar-proveedor-id">
+
+          <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
+
+            <div style="flex:1;min-width:220px">
+              <label>Nombre del proveedor</label>
+              <input type="text" id="editar-proveedor-nombre"
+                maxlength="150" required>
+            </div>
+
+            <button type="submit" class="btn">
+              Guardar cambios
+            </button>
+
+           <button type="button" class="btn secundario"
+  id="btn-cancelar-edicion-proveedor">
+  Cancelar
+</button>
+
+<button type="button"
+  class="btn"
+  id="btn-eliminar-proveedor"
+  style="background:#dc2626">
+  Eliminar proveedor
+</button>
+          </div>
+        </form>
+      </div>
+
+      <div style="overflow-x:auto;margin-top:15px">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>PROVEEDOR</th>
+              <th>FECHA DE ALTA</th>
+              <th>ACCIONES</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filas || `
+              <tr>
+                <td colspan="4">Todavía no hay proveedores.</td>
+              </tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-nuevo-proveedor').onclick = () => {
+    document.getElementById('formulario-editar-proveedor').style.display = 'none';
+    document.getElementById('formulario-nuevo-proveedor').style.display = 'block';
+    document.getElementById('nuevo-proveedor-nombre').focus();
+  };
+
+  document.getElementById('btn-cancelar-proveedor').onclick = () => {
+    document.getElementById('formulario-nuevo-proveedor').style.display = 'none';
+  };
+
+  document.querySelectorAll('.btn-editar-proveedor').forEach(boton => {
+    boton.onclick = () => {
+      const proveedor = proveedores.find(
+        p => String(p.id) === boton.dataset.id
+      );
+
+      if (!proveedor) return;
+
+      document.getElementById('formulario-nuevo-proveedor').style.display = 'none';
+      document.getElementById('editar-proveedor-id').value = proveedor.id;
+      document.getElementById('editar-proveedor-nombre').value = proveedor.nombre;
+      document.getElementById('formulario-editar-proveedor').style.display = 'block';
+      document.getElementById('editar-proveedor-nombre').focus();
+    };
+  });
+
+  document.getElementById('btn-cancelar-edicion-proveedor').onclick = () => {
+    document.getElementById('formulario-editar-proveedor').style.display = 'none';
+  };
+document.getElementById('btn-eliminar-proveedor').onclick = async () => {
+  const proveedorId = Number(
+    document.getElementById('editar-proveedor-id').value
+  );
+
+  const proveedor = proveedores.find(
+    p => Number(p.id) === proveedorId
+  );
+
+  if (!proveedor) return;
+
+  const confirmar = confirm(
+    `¿Querés dar de baja al proveedor "${proveedor.nombre}"?\n\nNo se borrarán sus movimientos ni su historial.`
+  );
+
+  if (!confirmar) return;
+
+  const boton = document.getElementById('btn-eliminar-proveedor');
+  boton.disabled = true;
+  boton.textContent = 'Eliminando...';
+
+  const { error } = await sb.rpc('eliminar_proveedor', {
+    p_proveedor_id: proveedorId
+  });
+
+  if (error) {
+    alert('No se pudo eliminar el proveedor: ' + error.message);
+    boton.disabled = false;
+    boton.textContent = 'Eliminar proveedor';
+    return;
+  }
+
+  alert('Proveedor dado de baja correctamente.');
+
+  await vistaGestionProveedores();
+};
+  document.getElementById('form-editar-proveedor').onsubmit = async e => {
+    e.preventDefault();
+
+    const formulario = e.currentTarget;
+    const boton = formulario.querySelector('button[type="submit"]');
+    const proveedorId = Number(
+      document.getElementById('editar-proveedor-id').value
+    );
+    const nombre = document.getElementById('editar-proveedor-nombre').value.trim();
+
+    if (!nombre) {
+      alert('Ingresá el nombre del proveedor.');
+      return;
+    }
+
+    boton.disabled = true;
+    boton.textContent = 'Guardando...';
+
+    const { error } = await sb.rpc('actualizar_proveedor', {
+      p_proveedor_id: proveedorId,
+      p_nombre: nombre
+    });
+
+    if (error) {
+      alert('No se pudo actualizar el proveedor: ' + error.message);
+      boton.disabled = false;
+      boton.textContent = 'Guardar cambios';
+      return;
+    }
+
+    alert('Proveedor actualizado correctamente.');
+
+    await vistaGestionProveedores();
+  };
+
+  document.getElementById('form-alta-proveedor').onsubmit = async e => {
+    e.preventDefault();
+
+    const formulario = e.currentTarget;
+    const boton = formulario.querySelector('button[type="submit"]');
+    const nombre = document.getElementById('nuevo-proveedor-nombre').value.trim();
+
+    if (!nombre) {
+      alert('Ingresá el nombre del proveedor.');
+      return;
+    }
+
+    boton.disabled = true;
+    boton.textContent = 'Guardando...';
+
+    const { data, error } = await sb.rpc('crear_proveedor', {
+      p_nombre: nombre
+    });
+
+    if (error) {
+      alert('No se pudo crear el proveedor: ' + error.message);
+      boton.disabled = false;
+      boton.textContent = 'Guardar proveedor';
+      return;
+    }
+
+    alert('Proveedor creado correctamente. ID: ' + data);
+
+    await vistaGestionProveedores();
+  };
+}
+
     async function vistaVentas(opciones = {}) {
   const edicionCotizacion = opciones.editarCotizacion || null;
 
@@ -15999,17 +16678,20 @@ cargarInformeVentas();
 }
  
 
+
 async function cargarInformeVentas() {
   const contenido = document.getElementById('informe-ventas-contenido');
+
   const desde = document.getElementById('informe-fecha-desde')?.value;
   const hasta = document.getElementById('informe-fecha-hasta')?.value;
-  const filtroCliente = (
-  document.getElementById('informe-filtro-cliente')?.value || ''
-).trim().toLocaleLowerCase('es-AR');
 
-const filtroProducto = (
-  document.getElementById('informe-filtro-producto')?.value || ''
-).trim().toLocaleLowerCase('es-AR');
+  const filtroCliente = (
+    document.getElementById('informe-filtro-cliente')?.value || ''
+  ).trim().toLocaleLowerCase('es-AR');
+
+  const filtroProducto = (
+    document.getElementById('informe-filtro-producto')?.value || ''
+  ).trim().toLocaleLowerCase('es-AR');
 
   if (!contenido) return;
 
@@ -16024,6 +16706,8 @@ const filtroProducto = (
   const fin = new Date(`${hasta}T00:00:00-03:00`);
   fin.setUTCDate(fin.getUTCDate() + 1);
 
+  // Solo pedidos entregados.
+  // El período se determina por la fecha real de entrega.
   const { data, error } = await sb
     .from('pedidos')
     .select(`
@@ -16031,7 +16715,7 @@ const filtroProducto = (
       numero_remito,
       cliente,
       estado,
-      creado_en,
+      fecha_entregado,
       pedido_items (
         id,
         producto,
@@ -16039,10 +16723,10 @@ const filtroProducto = (
         padre_item_id
       )
     `)
-    .in('estado', ['entregado', 'listo'])
-    .gte('creado_en', inicio.toISOString())
-    .lt('creado_en', fin.toISOString())
-    .order('creado_en', { ascending: true });
+    .eq('estado', 'entregado')
+    .gte('fecha_entregado', inicio.toISOString())
+    .lt('fecha_entregado', fin.toISOString())
+    .order('fecha_entregado', { ascending: true });
 
   if (error) {
     contenido.innerHTML = `<div class="msg err">${esc(error.message)}</div>`;
@@ -16051,74 +16735,75 @@ const filtroProducto = (
 
   const pedidos = data || [];
 
+  // Solo renglones principales, sin componentes de kits.
   const principales = pedidos.flatMap(p =>
-  (p.pedido_items || [])
-    .filter(i => i.padre_item_id == null)
-    .map(i => ({
-      ...i,
-      pedido_id: p.id,
-      cliente: p.cliente,
-      creado_en: p.creado_en
-    }))
-);
+    (p.pedido_items || [])
+      .filter(i => i.padre_item_id == null)
+      .map(i => ({
+        ...i,
+        pedido_id: p.id,
+        cliente: p.cliente,
+        fecha_entregado: p.fecha_entregado
+      }))
+  );
 
-const principalesFiltrados = principales.filter(item => {
-  const coincideCliente =
-    !filtroCliente ||
-    (item.cliente || '').toLocaleLowerCase('es-AR').includes(filtroCliente);
+  // Aplicar filtros de cliente y producto.
+  const principalesFiltrados = principales.filter(item => {
+    const coincideCliente =
+      !filtroCliente ||
+      (item.cliente || '').toLocaleLowerCase('es-AR').includes(filtroCliente);
 
-  const coincideProducto =
-    !filtroProducto ||
-    (item.producto || '').toLocaleLowerCase('es-AR').includes(filtroProducto);
+    const coincideProducto =
+      !filtroProducto ||
+      (item.producto || '').toLocaleLowerCase('es-AR').includes(filtroProducto);
 
-  return coincideCliente && coincideProducto;
-});
+    return coincideCliente && coincideProducto;
+  });
 
-const idsItems = principalesFiltrados.map(i => i.id);
+  // Recuperar precios históricos disponibles.
+  const idsItems = principalesFiltrados.map(i => i.id);
 
-let precios = [];
+  let precios = [];
 
-if (idsItems.length) {
-  const { data: datosPrecios, error: errorPrecios } = await sb
-    .from('pedido_item_precios')
-    .select('pedido_item_id, precio_unitario, total_linea')
-    .in('pedido_item_id', idsItems);
+  if (idsItems.length) {
+    const { data: datosPrecios, error: errorPrecios } = await sb
+      .from('pedido_item_precios')
+      .select('pedido_item_id, precio_unitario, total_linea')
+      .in('pedido_item_id', idsItems);
 
-  if (errorPrecios) {
-    contenido.innerHTML = `<div class="msg err">${esc(errorPrecios.message)}</div>`;
-    return;
+    if (errorPrecios) {
+      contenido.innerHTML = `<div class="msg err">${esc(errorPrecios.message)}</div>`;
+      return;
+    }
+
+    precios = datosPrecios || [];
   }
 
-  precios = datosPrecios || [];
-}
+  const preciosPorItem = new Map(
+    precios.map(p => [String(p.pedido_item_id), p])
+  );
 
-const preciosPorItem = new Map(
-  precios.map(p => [String(p.pedido_item_id), p])
-);
+  const conPrecio = [];
 
-const conPrecio = [];
-const otros = [];
+  principalesFiltrados.forEach(item => {
+    const precio = preciosPorItem.get(String(item.id));
 
-principalesFiltrados.forEach(item => {
-  const precio = preciosPorItem.get(String(item.id));
+    if (
+      precio &&
+      precio.precio_unitario != null &&
+      precio.total_linea != null
+    ) {
+      conPrecio.push({
+        ...item,
+        precio_unitario: Number(precio.precio_unitario),
+        total_linea: Number(precio.total_linea)
+      });
+    }
+  });
 
-  if (
-    precio &&
-    precio.precio_unitario != null &&
-    precio.total_linea != null
-  ) {
-    conPrecio.push({
-      ...item,
-      precio_unitario: Number(precio.precio_unitario),
-      total_linea: Number(precio.total_linea)
-    });
-  } else {
-    otros.push(item);
-  }
-});
-const pedidosFiltrados = new Set(
-  principalesFiltrados.map(i => i.pedido_id)
-);
+  const pedidosFiltrados = new Set(
+    principalesFiltrados.map(i => i.pedido_id)
+  );
 
   const formatoPesos = new Intl.NumberFormat('es-AR', {
     style: 'currency',
@@ -16130,51 +16815,83 @@ const pedidosFiltrados = new Set(
     maximumFractionDigits: 2
   });
 
+  // Importe histórico disponible.
   const importeTotal = conPrecio.reduce(
-    (suma, i) => suma + i.total_linea, 0
+    (suma, i) => suma + i.total_linea,
+    0
   );
 
- // Ranking de productos por unidades vendidas.
-const productos = {};
+  // Ranking completo de productos.
+  // Incluye productos con y sin precio histórico.
+  const productos = new Map();
 
-principalesFiltrados.forEach(i => {
-  const nombre = i.producto || 'Sin nombre';
+  principalesFiltrados.forEach(i => {
+    const nombre = (i.producto || 'Sin nombre').trim();
+    const clave = nombre.toLocaleLowerCase('es-AR');
 
-  if (!productos[nombre]) {
-    productos[nombre] = 0;
-  }
-
-  productos[nombre] += Number(i.cantidad) || 0;
-});
-
-  const rankingProductos = Object.entries(productos)
-    .map(([producto, cantidad]) => ({ producto, cantidad }))
-    .sort((a, b) => a.cantidad - b.cantidad);
-
-  const menosVendido = rankingProductos[0];
-  const masVendido = rankingProductos[rankingProductos.length - 1];
-
-  // Ranking de clientes por importe de compras.
-  const clientes = {};
-
-  conPrecio.forEach(i => {
-    const nombre = i.cliente || 'Sin cliente';
-
-    if (!clientes[nombre]) {
-      clientes[nombre] = 0;
+    if (!productos.has(clave)) {
+      productos.set(clave, {
+        producto: nombre,
+        cantidad: 0
+      });
     }
 
-    clientes[nombre] += i.total_linea;
+    productos.get(clave).cantidad += Number(i.cantidad) || 0;
   });
 
-  const rankingClientes = Object.entries(clientes)
-    .map(([cliente, importe]) => ({ cliente, importe }))
-    .sort((a, b) => a.importe - b.importe);
+  const rankingProductos = Array.from(productos.values())
+    .sort((a, b) => b.cantidad - a.cantidad);
 
-  const menorCliente = rankingClientes[0];
-  const mayorCliente = rankingClientes[rankingClientes.length - 1];
+  // Ranking completo de clientes.
+  // Los importes faltantes no se inventan.
+  const clientes = new Map();
 
-  // Evolución diaria de ventas según fecha de creación del pedido.
+  principalesFiltrados.forEach(i => {
+    const nombre = (i.cliente || 'Sin cliente').trim();
+    const clave = nombre.toLocaleLowerCase('es-AR');
+
+    if (!clientes.has(clave)) {
+      clientes.set(clave, {
+        cliente: nombre,
+importe: 0,
+conPrecio: 0,
+sinPrecio: 0,
+productos: new Map()
+      });
+    }
+
+    const cliente = clientes.get(clave);
+    const nombreProducto = (i.producto || 'Sin nombre').trim();
+const claveProducto = nombreProducto.toLocaleLowerCase('es-AR');
+
+if (!cliente.productos.has(claveProducto)) {
+  cliente.productos.set(claveProducto, {
+    producto: nombreProducto,
+    cantidad: 0
+  });
+}
+
+cliente.productos.get(claveProducto).cantidad += Number(i.cantidad) || 0;
+    const precio = preciosPorItem.get(String(i.id));
+
+    if (
+      precio &&
+      precio.precio_unitario != null &&
+      precio.total_linea != null
+    ) {
+      cliente.importe += Number(precio.total_linea);
+      cliente.conPrecio++;
+    } else {
+      cliente.sinPrecio++;
+    }
+  });
+
+ const rankingClientes = Array.from(clientes.values())
+  .filter(item => item.conPrecio > 0)
+  .sort((a, b) => b.importe - a.importe);
+
+  // Evolución diaria según fecha efectiva de entrega.
+  // Los importes corresponden a precios históricos registrados.
   const dias = {};
 
   const obtenerDia = fecha => {
@@ -16192,7 +16909,7 @@ principalesFiltrados.forEach(i => {
   };
 
   conPrecio.forEach(i => {
-    const dia = obtenerDia(i.creado_en);
+    const dia = obtenerDia(i.fecha_entregado);
 
     if (!dias[dia]) dias[dia] = 0;
     dias[dia] += i.total_linea;
@@ -16204,147 +16921,273 @@ principalesFiltrados.forEach(i => {
 
   const maxDia = Math.max(1, ...evolucion.map(d => d[1]));
 
-  // Agrupar los otros productos.
-  const otrosAgrupados = {};
+  // Construcción de las filas de productos.
+  const filasProductos = rankingProductos.map(item => `
+    <div style="
+      display:flex;
+      justify-content:space-between;
+      gap:12px;
+      padding:13px 16px;
+      border-top:1px solid #f1f5f9;
+      align-items:center
+    ">
+      <span style="font-size:13px">${esc(item.producto)}</span>
+      <b style="font-size:13px;white-space:nowrap">
+        ${formatoNumero.format(item.cantidad)} unidades
+      </b>
+    </div>
+  `).join('');
 
-  otros.forEach(i => {
-    const nombre = i.producto || 'Sin nombre';
+  // Construcción de las filas de clientes.
+  const filasClientes = rankingClientes.map(item => {
+    let importeTexto = 'Sin importe histórico registrado';
 
-    if (!otrosAgrupados[nombre]) {
-      otrosAgrupados[nombre] = 0;
+    if (item.conPrecio > 0) {
+      importeTexto = formatoPesos.format(item.importe);
+
+    
     }
 
-    otrosAgrupados[nombre] += Number(i.cantidad) || 0;
-  });
-
-  const htmlProducto = item => item
-    ? `<b>${esc(item.producto)}</b><br>
-       ${formatoNumero.format(item.cantidad)} unidades`
-    : 'Sin datos';
-
-  const htmlCliente = item => item
-    ? `<b>${esc(item.cliente)}</b><br>
-       ${formatoPesos.format(item.importe)}`
-    : 'Sin datos';
-
- 
-contenido.innerHTML = `
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:26px">
-
-   <div style="background:linear-gradient(135deg,#1565B8,#1976D2);color:white;padding:21px;border-radius:13px;box-shadow:0 3px 10px #1565b822">
-  <div style="font-size:13px;opacity:.9">Pedidos incluidos</div>
-  <div style="font-size:30px;font-weight:800;margin-top:7px">${pedidosFiltrados.size}</div>
-  <div style="font-size:12px;opacity:.85;margin-top:4px">Entregados y listos</div>
-</div>
-
-    <div style="background:#fff;padding:21px;border-radius:13px;border:1px solid #e5e7eb;box-shadow:0 2px 8px #00000008">
-      <div style="font-size:13px;color:var(--gris)">Importe histórico de ventas</div>
-      <div style="font-size:25px;font-weight:800;color:#1565B8;margin-top:7px">${formatoPesos.format(importeTotal)}</div>
-      <div style="font-size:12px;color:var(--gris);margin-top:4px">Según precios históricos</div>
-    </div>
-
-    <div style="background:#fff;padding:21px;border-radius:13px;border:1px solid #e5e7eb;box-shadow:0 2px 8px #00000008">
-     <div style="font-size:13px;color:var(--gris)">
-  ${filtroProducto ? 'Unidades vendidas' : 'Productos comercializados'}
-</div>
-
-<div style="font-size:30px;font-weight:800;color:#263238;margin-top:7px">
-  ${
-    filtroProducto
-      ? formatoNumero.format(
-          principalesFiltrados.reduce(
-            (suma, i) => suma + (Number(i.cantidad) || 0), 0
-          )
-        )
-      : conPrecio.length
-  }
-</div>
-
-<div style="font-size:12px;color:var(--gris);margin-top:4px">
-  ${filtroProducto ? 'Del producto buscado' : 'Renglones principales con precio'}
-</div>
-    </div>
-
+    return `
+      <div style="
+        display:flex;
+        justify-content:space-between;
+        gap:12px;
+        padding:13px 16px;
+        border-top:1px solid #f1f5f9;
+        align-items:center
+      ">
+       <div style="font-size:13px">
+  <b>${esc(item.cliente)}</b>
+  <div style="font-size:11px;color:var(--gris);margin-top:4px">
+Producto más comprado: ${
+      item.productos.size
+        ? esc(
+            Array.from(item.productos.values())
+              .sort((a, b) => b.cantidad - a.cantidad)[0].producto
+          ) +
+          ' (' +
+          formatoNumero.format(
+            Array.from(item.productos.values())
+              .sort((a, b) => b.cantidad - a.cantidad)[0].cantidad
+          ) +
+          ' unidades)'
+        : 'Sin productos'
+    }
   </div>
+</div>
+        <b style="font-size:13px;text-align:right">
+          ${importeTexto}
+        </b>
+      </div>
+    `;
+  }).join('');
 
-${!filtroProducto ? `
-  <h3 style="font-size:17px;margin:26px 0 13px">Productos</h3>
+  contenido.innerHTML = `
+    <div style="
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+      gap:14px;
+      margin-bottom:26px
+    ">
 
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
+      <div style="
+        background:linear-gradient(135deg,#1565B8,#1976D2);
+        color:white;
+        padding:21px;
+        border-radius:13px;
+        box-shadow:0 3px 10px #1565b822
+      ">
+        <div style="font-size:13px;opacity:.9">Pedidos incluidos</div>
+        <div style="font-size:30px;font-weight:800;margin-top:7px">
+          ${pedidosFiltrados.size}
+        </div>
+        <div style="font-size:12px;opacity:.85;margin-top:4px">
+          Entregados
+        </div>
+      </div>
 
-    <div style="background:#fff;border:1px solid #dbeafe;border-left:4px solid #1565B8;padding:18px;border-radius:11px">
-      <div style="font-size:12px;color:var(--gris);text-transform:uppercase;letter-spacing:.4px">Más vendido</div>
-      <div style="margin-top:10px;font-size:16px">${htmlProducto(masVendido)}</div>
+      <div style="
+        background:#fff;
+        padding:21px;
+        border-radius:13px;
+        border:1px solid #e5e7eb;
+        box-shadow:0 2px 8px #00000008
+      ">
+        <div style="font-size:13px;color:var(--gris)">
+          Importe histórico de ventas
+        </div>
+        <div style="
+          font-size:25px;
+          font-weight:800;
+          color:#1565B8;
+          margin-top:7px
+        ">
+          ${formatoPesos.format(importeTotal)}
+        </div>
+        <div style="font-size:12px;color:var(--gris);margin-top:4px">
+          Según precios históricos registrados
+        </div>
+      </div>
+
+      <div style="
+        background:#fff;
+        padding:21px;
+        border-radius:13px;
+        border:1px solid #e5e7eb;
+        box-shadow:0 2px 8px #00000008
+      ">
+        <div style="font-size:13px;color:var(--gris)">
+          ${filtroProducto ? 'Unidades vendidas' : 'Productos comercializados'}
+        </div>
+
+        <div style="
+          font-size:30px;
+          font-weight:800;
+          color:#263238;
+          margin-top:7px
+        ">
+          ${
+            filtroProducto
+              ? formatoNumero.format(
+                  principalesFiltrados.reduce(
+                    (suma, i) => suma + (Number(i.cantidad) || 0),
+                    0
+                  )
+                )
+              : principalesFiltrados.length
+          }
+        </div>
+
+        <div style="font-size:12px;color:var(--gris);margin-top:4px">
+          ${filtroProducto
+            ? 'Unidades del producto buscado'
+            : 'Renglones principales entregados'}
+        </div>
+      </div>
+
     </div>
 
-    <div style="background:#fff;border:1px solid #e5e7eb;border-left:4px solid #94a3b8;padding:18px;border-radius:11px">
-      <div style="font-size:12px;color:var(--gris);text-transform:uppercase;letter-spacing:.4px">Menos vendido</div>
-      <div style="margin-top:10px;font-size:16px">${htmlProducto(menosVendido)}</div>
-    </div>
+    ${!filtroProducto ? `
+      <h3 style="font-size:17px;margin:26px 0 13px">
+        Productos vendidos
+      </h3>
 
-  </div>
-` : ''}
+      <div style="
+        background:#fff;
+        border:1px solid #e5e7eb;
+        border-radius:12px;
+        overflow:hidden
+      ">
+        <div style="
+          display:flex;
+          justify-content:space-between;
+          padding:12px 16px;
+          background:#f8fafc;
+          font-size:12px;
+          font-weight:700;
+          color:#64748b
+        ">
+          <span>PRODUCTO</span>
+          <span>UNIDADES VENDIDAS</span>
+        </div>
 
-  ${!filtroCliente ? `
-  <h3 style="font-size:17px;margin:28px 0 13px">Clientes</h3>
+        ${
+          filasProductos ||
+          '<div style="padding:16px;color:var(--gris)">No hay productos entregados en este período.</div>'
+        }
+      </div>
+    ` : ''}
 
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
+    ${!filtroCliente ? `
+      <h3 style="font-size:17px;margin:28px 0 13px">
+        Clientes por importe de compras
+      </h3>
 
-    <div style="background:#fff;border:1px solid #dbeafe;padding:18px;border-radius:11px">
-      <div style="font-size:12px;color:var(--gris);text-transform:uppercase;letter-spacing:.4px">Mayor importe de compras</div>
-      <div style="margin-top:10px;font-size:16px">${htmlCliente(mayorCliente)}</div>
-    </div>
+      <div style="
+        background:#fff;
+        border:1px solid #e5e7eb;
+        border-radius:12px;
+        overflow:hidden
+      ">
+        <div style="
+          display:flex;
+          justify-content:space-between;
+          padding:12px 16px;
+          background:#f8fafc;
+          font-size:12px;
+          font-weight:700;
+          color:#64748b
+        ">
+          <span>CLIENTE</span>
+          <span>IMPORTE HISTÓRICO</span>
+        </div>
 
-    <div style="background:#fff;border:1px solid #e5e7eb;padding:18px;border-radius:11px">
-      <div style="font-size:12px;color:var(--gris);text-transform:uppercase;letter-spacing:.4px">Menor importe de compras</div>
-      <div style="margin-top:10px;font-size:16px">${htmlCliente(menorCliente)}</div>
-    </div>
+        ${
+          filasClientes ||
+          '<div style="padding:16px;color:var(--gris)">No hay clientes en este período.</div>'
+        }
+      </div>
 
-  </div>
-` : ''}
+      <p style="font-size:12px;color:var(--gris);margin-top:8px">
+        Los importes parciales corresponden a clientes con pedidos
+        entregados cuyos precios históricos no están registrados.
+      </p>
+    ` : ''}
 
-  <h3 style="font-size:17px;margin:28px 0 13px">Evolución diaria de ventas</h3>
+    <h3 style="font-size:17px;margin:28px 0 13px">
+      Evolución diaria de ventas
+    </h3>
 
-  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px">
-    ${
-      evolucion.length
-        ? evolucion.map(([dia, importe]) => `
-            <div style="margin-bottom:17px">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px;flex-wrap:wrap">
-                <span style="font-size:13px;color:#475569;font-weight:600">${dia.split('-').reverse().join('/')}</span>
-                <b style="font-size:13px;color:#263238">${formatoPesos.format(importe)}</b>
+    <div style="
+      background:#fff;
+      border:1px solid #e5e7eb;
+      border-radius:12px;
+      padding:18px
+    ">
+      ${
+        evolucion.length
+          ? evolucion.map(([dia, importe]) => `
+              <div style="margin-bottom:17px">
+                <div style="
+                  display:flex;
+                  justify-content:space-between;
+                  align-items:center;
+                  gap:12px;
+                  margin-bottom:6px;
+                  flex-wrap:wrap
+                ">
+                  <span style="
+                    font-size:13px;
+                    color:#475569;
+                    font-weight:600
+                  ">
+                    ${dia.split('-').reverse().join('/')}
+                  </span>
+                  <b style="font-size:13px;color:#263238">
+                    ${formatoPesos.format(importe)}
+                  </b>
+                </div>
+
+                <div style="
+                  height:11px;
+                  background:#edf2f7;
+                  border-radius:20px;
+                  overflow:hidden
+                ">
+                  <div style="
+                    height:100%;
+                    width:${importe / maxDia * 100}%;
+                    background:linear-gradient(90deg,#1565B8,#42A5F5);
+                    border-radius:20px
+                  "></div>
+                </div>
               </div>
-              <div style="height:11px;background:#edf2f7;border-radius:20px;overflow:hidden">
-                <div style="height:100%;width:${importe / maxDia * 100}%;background:linear-gradient(90deg,#1565B8,#42A5F5);border-radius:20px"></div>
-              </div>
-            </div>
-          `).join('')
-        : '<div style="color:var(--gris)">Sin ventas con importe registrado en este período.</div>'
-    }
-  </div>
-
-  <h3 style="font-size:17px;margin:28px 0 13px">Otros productos</h3>
-
-  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden">
-    ${
-      Object.keys(otrosAgrupados).length
-        ? `
-          <div style="display:flex;justify-content:space-between;padding:12px 16px;background:#f8fafc;font-size:12px;font-weight:700;color:#64748b">
-            <span>PRODUCTO</span>
-            <span>CANTIDAD</span>
-          </div>
-          ${Object.entries(otrosAgrupados).map(([nombre, cantidad]) => `
-            <div style="display:flex;justify-content:space-between;gap:12px;padding:13px 16px;border-top:1px solid #f1f5f9;align-items:center">
-              <span style="font-size:13px">${esc(nombre)}</span>
-              <b style="font-size:13px;white-space:nowrap">${formatoNumero.format(cantidad)} unidades</b>
-            </div>
-          `).join('')}
-        `
-        : '<div style="padding:16px;color:var(--gris)">No hay otros productos.</div>'
-    }
-  </div>
-`;
-
+            `).join('')
+          : '<div style="color:var(--gris)">No hay importes históricos registrados en este período.</div>'
+      }
+    </div>
+  `;
 }
 
 /* ---------- DETALLE / REMITO ---------- */

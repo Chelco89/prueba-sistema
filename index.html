@@ -984,6 +984,7 @@ let cajaPanelActivo = null;
 let cuentaCorrienteActiva = null;
 let stockTabActiva = 'ingreso';
 let ventasTabActiva = 'pedido';
+let comprasSeccionActiva = 'ordenes';
 let stockScroll = 0;
 
 function guardarEstadoNavegacion() {
@@ -1199,12 +1200,13 @@ armarSistema();
     function armarSistema() {
             const tabs = [];
 
-     if (['ventas', 'admin', 'supervisor'].includes(perfil.rol)) {
+    if (['ventas', 'admin', 'supervisor'].includes(perfil.rol)) {
   tabs.push(
-  ['ventas', 'Ventas'],
-  ['caja', 'Caja'],
-  ['cuentas_corrientes', 'CTA CTE']
-);
+    ['caja', 'Caja'],
+    ['ventas', 'Ventas'],
+    ['compras', 'Compras'],
+    ['cuentas_corrientes', 'CTA CTE']
+  );
 }
 
       if (['deposito', 'admin', 'supervisor'].includes(perfil.rol)) {
@@ -1213,8 +1215,11 @@ armarSistema();
 
       tabs.push(['series', 'N.º de serie']);
 
-     if (['ventas', 'deposito', 'admin', 'supervisor'].includes(perfil.rol)) {
-  tabs.push(['stock', 'Stock']);
+    if (['ventas', 'deposito', 'admin', 'supervisor'].includes(perfil.rol)) {
+  tabs.push(
+    ['stock', 'Stock']
+    
+  );
 }
 
 if (['ventas', 'admin', 'supervisor'].includes(perfil.rol)) {
@@ -1246,6 +1251,7 @@ if (['ventas', 'admin', 'supervisor'].includes(perfil.rol)) {
   series: vistaSeries,
   productos: vistaProductos,
   stock: vistaStock,
+  compras: vistaCompras,
   usuarios: vistaUsuarios,
   listas_precios: vistaListasPrecios,
   clientes: vistaClientes,
@@ -1260,8 +1266,5230 @@ if (vista === 'deposito' && pedidoDepositoActivo) {
   );
 }
     }
+/* ---------- COMPRAS ---------- */
 
-    /* ---------- LISTAS DE PRECIOS ---------- */
+
+
+function vistaCompras() {
+  const c = document.getElementById('contenido');
+  if (!c) return;
+
+const secciones = [
+  { id: 'ordenes', nombre: 'Órdenes de compra' },
+  { id: 'recepciones', nombre: 'Recepciones' },
+  { id: 'presupuestos', nombre: 'Presupuestos' }
+];
+
+  let ordenes = [];
+  let proveedores = [];
+  let recepcionesRegistradas = [];
+let errorRecepciones = '';
+  let equivalencias = [];
+  let itemsNuevaOrden = [];
+  let ordenSeleccionada = null;
+  let datosRecepcionOrden = {};
+  let remitoOrden = {
+  numero: '',
+  fecha: '',
+  archivo: '',
+  procesando: false,
+  datosPendientes: null,
+  sinRemito: false
+};
+
+ let filtroProveedor = '';
+let filtroEstado = '';
+let vistaOrdenes = 'listado';
+
+let vistaRecepciones = 'listado';
+let ordenRecepcionSeleccionada = null;
+let vistaPresupuestos = 'listado';
+let itemsPresupuesto = [];
+let archivoPresupuestoSeleccionado = null;
+let presupuestos = [];
+let errorCargaPresupuestos = '';
+
+function nuevoItemPresupuesto() {
+  return {
+    codigo_proveedor: '',
+    descripcion_proveedor: '',
+    cantidad: '',
+    unidad_medida: 'UNIDAD',
+    precio_unitario: '',
+    importe: ''
+  };
+}
+
+async function cargarPresupuestos() {
+  errorCargaPresupuestos = '';
+
+  const { data, error } = await sb
+    .from('compras_presupuestos')
+    .select(`
+      id,
+      proveedor_id,
+      fecha,
+      numero,
+      importe,
+      archivo_path,
+      archivo_nombre,
+      estado,
+      movimiento_proveedor_id,
+      proveedores(nombre)
+    `)
+    .order('fecha', { ascending: false })
+    .order('id', { ascending: false });
+
+  if (error) {
+    errorCargaPresupuestos = error.message;
+    throw error;
+  }
+
+  presupuestos = data || [];
+}
+
+// Importación de Excel para recepciones directas
+let excelRecepcion = null;
+let excelRecepcionNombre = '';
+let excelRecepcionColumnas = [];
+let excelRecepcionFilas = [];
+let columnasExcelRecepcion = {
+  exterior: '',
+  mg22: '',
+  mg33: ''
+};
+let mensajeExcelRecepcion = '';
+// Datos del remito de recepción directa
+let proveedorRecepcionDirecta = '';
+let numeroRemitoDirecto = '';
+let fechaRemitoDirecto = new Date().toLocaleDateString('en-CA');
+let observacionesRecepcionDirecta = '';
+let documentacionRecepcionDirecta = 'pendiente';
+// Lectura temporal del remito: no se almacena el archivo
+let nombreArchivoRemito = '';
+let textoRemitoReconocido = '';
+let procesandoRemito = false;
+let datosRemitoPendientes = null;
+
+
+// Artículos cargados manualmente
+let itemsRecepcionDirecta = [];
+
+  let formProveedorId = '';
+  let formFecha = new Date().toLocaleDateString('en-CA');
+  let formObservaciones = '';
+
+  if (!secciones.some(s => s.id === comprasSeccionActiva)) {
+    comprasSeccionActiva = 'ordenes';
+  }
+
+  function escapar(valor) {
+    return String(valor ?? '').replace(/[&<>"']/g, caracter => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[caracter]);
+  }
+
+  function mostrarError(mensaje) {
+    const zona = c.querySelector('#compras-mensaje');
+    if (zona) {
+      zona.innerHTML = `
+        <p style="color:#b42318">
+          ${escapar(mensaje)}
+        </p>
+      `;
+    } else {
+      alert(mensaje);
+    }
+  }
+
+  async function cargarOrdenes() {
+    const { data, error } = await sb.rpc('listar_compras_ordenes');
+
+    if (error) throw error;
+
+    ordenes = Array.isArray(data) ? data : [];
+  }
+
+  async function cargarProveedores() {
+    const { data, error } = await sb.rpc('listar_compras_proveedores');
+
+    if (error) throw error;
+
+    proveedores = Array.isArray(data) ? data : [];
+  }
+
+  async function cargarRecepciones() {
+  const { data, error } = await sb
+    .from('compras_recepciones')
+    .select(`
+      id,
+      orden_compra_id,
+      stock_remito_id,
+      recibido_en,
+      numero_remito,
+      fecha_remito,
+      observaciones,
+      documentacion_estado,
+      compras_ordenes (
+        numero_orden,
+        proveedor_id
+      ),
+      stock_remitos (
+        numero_remito,
+        proveedor,
+        fecha_remito
+      )
+    `)
+    .order('recibido_en', { ascending: false });
+
+  if (error) {
+    console.error('Error cargando recepciones:', error);
+    errorRecepciones = error.message;
+    recepcionesRegistradas = [];
+    return;
+  }
+
+  errorRecepciones = '';
+  recepcionesRegistradas = Array.isArray(data) ? data : [];
+}
+
+  async function cargarEquivalencias(proveedorId) {
+    equivalencias = [];
+
+    if (!proveedorId) return;
+
+    const { data, error } = await sb.rpc(
+      'listar_compras_equivalencias',
+      { p_proveedor_id: Number(proveedorId) }
+    );
+
+    if (error) throw error;
+
+    equivalencias = Array.isArray(data) ? data : [];
+console.log(
+  'EQUIVALENCIAS DETALLADAS:',
+  JSON.stringify(equivalencias, null, 2)
+);
+  }
+
+  function render() {
+    let contenido = '';
+
+    if (comprasSeccionActiva === 'ordenes') {
+      if (vistaOrdenes === 'nueva') {
+        contenido = renderNuevaOrden();
+      } else if (vistaOrdenes === 'detalle') {
+        contenido = renderDetalleOrden();
+      } else {
+        contenido = renderListadoOrdenes();
+      }
+    }
+
+if (comprasSeccionActiva === 'recepciones') {
+  if (vistaRecepciones === 'detalle') {
+    contenido = renderDetalleRecepcion();
+  } else if (vistaRecepciones === 'directa') {
+    contenido = renderRecepcionDirecta();
+  } else {
+    contenido = renderListadoRecepciones();
+  }
+}
+if (comprasSeccionActiva === 'presupuestos') {
+  contenido = vistaPresupuestos === 'nuevo'
+    ? renderFormularioPresupuesto()
+    : renderListadoPresupuestos();
+}
+
+    c.innerHTML = `
+      <div class="panel">
+        <div class="barra">
+          <h2>Compras</h2>
+        </div>
+
+        <div class="pills">
+          ${secciones.map(s => `
+            <button
+              class="pill-btn ${
+                comprasSeccionActiva === s.id ? 'activa' : ''
+              }"
+              data-compras-seccion="${s.id}">
+              ${s.nombre}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="panel" style="margin-top:16px">
+          ${contenido}
+        </div>
+      </div>
+    `;
+
+    c.querySelectorAll('[data-compras-seccion]').forEach(btn => {
+      btn.onclick = () => {
+        comprasSeccionActiva = btn.dataset.comprasSeccion;
+        guardarEstadoNavegacion();
+        render();
+      };
+    });
+    const nuevoPresupuesto = c.querySelector(
+      '#compras-nuevo-presupuesto'
+    );
+
+    if (nuevoPresupuesto) {
+      nuevoPresupuesto.onclick = () => {
+        vistaPresupuestos = 'nuevo';
+        render();
+      };
+    }
+
+    const volverPresupuestos = c.querySelector(
+      '#compras-volver-presupuestos'
+    );
+
+    if (volverPresupuestos) {
+      volverPresupuestos.onclick = () => {
+        vistaPresupuestos = 'listado';
+        render();
+      };
+    }
+        const agregarItemPresupuesto = c.querySelector(
+      '#presupuesto-agregar-item'
+    );
+
+    if (agregarItemPresupuesto) {
+      agregarItemPresupuesto.onclick = () => {
+        itemsPresupuesto.push(nuevoItemPresupuesto());
+        render();
+      };
+    }
+
+    c.querySelectorAll('[data-presupuesto-campo]').forEach(input => {
+      input.oninput = () => {
+        const index = Number(input.dataset.index);
+        const campo = input.dataset.presupuestoCampo;
+
+        if (!itemsPresupuesto[index]) return;
+
+        itemsPresupuesto[index][campo] = input.value;
+
+        if (campo === 'cantidad' || campo === 'precio_unitario') {
+          const item = itemsPresupuesto[index];
+          const cantidad = Number(item.cantidad);
+          const precio = Number(item.precio_unitario);
+
+          item.importe =
+            item.cantidad !== '' && item.precio_unitario !== ''
+              ? (cantidad * precio).toFixed(2)
+              : '';
+
+          const importeInput = c.querySelector(
+            `[data-presupuesto-campo="importe"][data-index="${index}"]`
+          );
+
+          if (importeInput) {
+            importeInput.value = item.importe;
+          }
+        }
+      };
+    });
+
+    c.querySelectorAll('[data-presupuesto-quitar]').forEach(btn => {
+      btn.onclick = () => {
+        itemsPresupuesto.splice(
+          Number(btn.dataset.presupuestoQuitar),
+          1
+        );
+        render();
+      };
+    });
+
+
+    const archivoPresupuesto = c.querySelector('#presupuesto-archivo');
+
+    if (archivoPresupuesto) {
+      archivoPresupuesto.onchange = async () => {
+       const archivo = archivoPresupuesto.files?.[0];
+if (!archivo) return;
+
+archivoPresupuestoSeleccionado = archivo;
+        try {
+          const zona = c.querySelector('#compras-mensaje');
+          if (zona) zona.textContent = 'Leyendo presupuesto...';
+
+          const texto = await procesarArchivoRemito(archivo);
+          const datos = interpretarPresupuesto(texto);
+
+          if (!datos.numero || !datos.fecha || datos.importe === null) {
+            throw new Error(
+              'No se pudieron reconocer los datos principales del presupuesto.'
+            );
+          }
+
+          itemsPresupuesto = datos.articulos;
+
+          render();
+
+const fecha = c.querySelector('#presupuesto-fecha');
+const numero = c.querySelector('#presupuesto-numero');
+const importe = c.querySelector('#presupuesto-importe');
+
+if (fecha) fecha.value = datos.fecha;
+if (numero) numero.value = datos.numero;
+if (importe) importe.value = datos.importe;
+
+          const aviso = c.querySelector('#compras-mensaje');
+          if (aviso) {
+            aviso.textContent =
+              `Lectura completada: ${datos.articulos.length} artículos reconocidos. Revisá los datos.`;
+          }
+
+        } catch (error) {
+          mostrarError(
+            error.message || 'No se pudo leer el presupuesto.'
+          );
+        }
+      };
+    }
+
+ 
+const validarPresupuesto = c.querySelector(
+  '#presupuesto-validar'
+);
+
+if (validarPresupuesto) {
+  validarPresupuesto.onclick = async () => {
+    if (validarPresupuesto.disabled) return;
+
+    const proveedorId =
+      c.querySelector('#presupuesto-proveedor')?.value;
+
+    const fecha =
+      c.querySelector('#presupuesto-fecha')?.value;
+
+    const numero =
+      c.querySelector('#presupuesto-numero')?.value.trim();
+
+    const importeTotal =
+      c.querySelector('#presupuesto-importe')?.value;
+
+    const archivo =
+      archivoPresupuestoSeleccionado ||
+      c.querySelector('#presupuesto-archivo')?.files?.[0];
+
+    if (!proveedores.some(p => String(p.id) === String(proveedorId))) {
+      mostrarError('Seleccioná un proveedor válido.');
+      return;
+    }
+
+    if (!fecha || !numero) {
+      mostrarError('Completá la fecha y el número del presupuesto.');
+      return;
+    }
+
+    if (
+      importeTotal === '' ||
+      !Number.isFinite(Number(importeTotal)) ||
+      Number(importeTotal) <= 0
+    ) {
+      mostrarError('Ingresá un importe total mayor a cero.');
+      return;
+    }
+
+    if (!itemsPresupuesto.length) {
+      mostrarError('Agregá al menos un artículo.');
+      return;
+    }
+
+    for (let i = 0; i < itemsPresupuesto.length; i++) {
+      const item = itemsPresupuesto[i];
+
+      if (!item.descripcion_proveedor?.trim()) {
+        mostrarError(`Completá la descripción del artículo ${i + 1}.`);
+        return;
+      }
+
+      if (
+        item.cantidad === '' ||
+        !Number.isFinite(Number(item.cantidad)) ||
+        Number(item.cantidad) <= 0
+      ) {
+        mostrarError(`Revisá la cantidad del artículo ${i + 1}.`);
+        return;
+      }
+
+      if (
+        item.precio_unitario === '' ||
+        !Number.isFinite(Number(item.precio_unitario)) ||
+        Number(item.precio_unitario) < 0
+      ) {
+        mostrarError(`Revisá el precio del artículo ${i + 1}.`);
+        return;
+      }
+
+      if (
+        item.importe === '' ||
+        !Number.isFinite(Number(item.importe)) ||
+        Number(item.importe) < 0
+      ) {
+        mostrarError(`Revisá el importe del artículo ${i + 1}.`);
+        return;
+      }
+    }
+
+    if (!archivo) {
+      mostrarError('Adjuntá el PDF o la imagen del presupuesto.');
+      return;
+    }
+
+    const extensionValida = /\.(pdf|jpe?g|png)$/i.test(archivo.name);
+
+    const tiposValidos = [
+      'application/pdf',
+      'image/jpeg',
+      'image/png'
+    ];
+
+    if (
+      !extensionValida ||
+      (archivo.type && !tiposValidos.includes(archivo.type))
+    ) {
+      mostrarError('El archivo debe ser PDF, JPG, JPEG o PNG.');
+      return;
+    }
+
+    if (archivo.size > 20 * 1024 * 1024) {
+      mostrarError('El archivo original no puede superar los 20 MB.');
+      return;
+    }
+
+    const zona = c.querySelector('#compras-mensaje');
+
+    let guardado = false;
+
+    validarPresupuesto.disabled = true;
+
+    try {
+      if (zona) {
+        zona.textContent = 'Preparando documento...';
+      }
+
+      const preparado = await prepararDocumentoPresupuesto(archivo);
+
+      const nombreSeguro = String(
+        preparado.nombre || archivo.name
+      ).replace(/[^\w.-]+/g, '_');
+
+      const ruta =
+        `${proveedorId}/${Date.now()}_${crypto.randomUUID()}_${nombreSeguro}`;
+
+      if (zona) {
+        zona.textContent = 'Subiendo documento a Storage...';
+      }
+
+      const { error: errorSubida } = await sb
+        .storage
+        .from('presupuestos-proveedores')
+        .upload(ruta, preparado.archivo, {
+          contentType: preparado.tipo,
+          upsert: false
+        });
+
+      if (errorSubida) {
+        throw new Error(
+          `No se pudo subir el documento: ${errorSubida.message}`
+        );
+      }
+
+      if (zona) {
+        zona.textContent = 'Guardando presupuesto como borrador...';
+      }
+
+      const articulos = itemsPresupuesto.map(item => ({
+        codigo_proveedor: item.codigo_proveedor || '',
+        descripcion_proveedor: item.descripcion_proveedor.trim(),
+        cantidad: Number(item.cantidad),
+        unidad_medida: item.unidad_medida || '',
+        precio_unitario: Number(item.precio_unitario),
+        importe: Number(item.importe)
+      }));
+
+      const { data, error: errorRPC } = await sb.rpc(
+        'guardar_compras_presupuesto_borrador',
+        {
+          p_proveedor_id: Number(proveedorId),
+          p_fecha: fecha,
+          p_numero: numero,
+          p_importe: Number(importeTotal),
+          p_archivo_path: ruta,
+          p_archivo_nombre: preparado.nombre || archivo.name,
+          p_archivo_tipo: preparado.tipo,
+          p_items: articulos
+        }
+      );
+
+      if (errorRPC) {
+        throw new Error(
+          `El documento se subió, pero no se pudo guardar el borrador: ${errorRPC.message}. Ruta del archivo: ${ruta}`
+        );
+      }
+
+      guardado = true;
+archivoPresupuestoSeleccionado = null;
+
+// Volver al listado y actualizar el historial
+vistaPresupuestos = 'listado';
+
+try {
+  await cargarPresupuestos();
+} catch (errorListado) {
+  console.error('Error al actualizar el historial:', errorListado);
+}
+
+render();
+
+const zonaActual = c.querySelector('#compras-mensaje');
+
+if (zonaActual) {
+  zonaActual.textContent =
+    `Borrador guardado correctamente. Número de registro: ${data}. No se generó ningún movimiento en la cuenta corriente.`;
+}
+
+    } catch (error) {
+      const mensaje =
+        error.message || 'No se pudo guardar el borrador.';
+
+      if (zona) {
+        zona.textContent = mensaje;
+      }
+
+      mostrarError(mensaje);
+
+    } finally {
+      if (!guardado) {
+        validarPresupuesto.disabled = false;
+      }
+    }
+  };
+}
+
+
+    conectarEventos();
+  }
+
+  function renderListadoOrdenes() {
+    const filtradas = ordenes.filter(o => {
+      const coincideProveedor =
+        !filtroProveedor ||
+        String(o.proveedor_id) === String(filtroProveedor);
+
+      const coincideEstado =
+        !filtroEstado || o.estado === filtroEstado;
+
+      return coincideProveedor && coincideEstado;
+    });
+
+    return `
+      <div class="barra">
+        <h3>Órdenes de compra</h3>
+
+        <button class="btn-principal" id="compras-nueva-orden">
+          + Nueva orden
+        </button>
+      </div>
+
+      <div id="compras-mensaje"></div>
+
+      <div class="form-grid" style="margin:16px 0">
+        <div>
+          <label>Proveedor</label>
+          <select id="compras-filtro-proveedor">
+            <option value="">Todos los proveedores</option>
+            ${proveedores.map(p => `
+              <option value="${p.id}"
+                ${String(filtroProveedor) === String(p.id) ? 'selected' : ''}>
+                ${escapar(p.nombre)}
+              </option>
+            `).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label>Estado</label>
+          <select id="compras-filtro-estado">
+            <option value="">Todos los estados</option>
+            ${['borrador', 'enviada', 'parcial', 'recibida', 'cancelada']
+              .map(e => `
+                <option value="${e}" ${filtroEstado === e ? 'selected' : ''}>
+                  ${e.toUpperCase()}
+                </option>
+              `).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div style="overflow-x:auto">
+        <table class="tabla">
+          <thead>
+            <tr>
+              <th>N.º</th>
+              <th>Fecha</th>
+              <th>Proveedor</th>
+              <th>Renglones</th>
+              <th>Estado</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtradas.length ? filtradas.map(o => `
+              <tr>
+                <td>${o.numero_orden}</td>
+                <td>${escapar(o.fecha_orden)}</td>
+                <td>${escapar(o.proveedor)}</td>
+                <td>${o.cantidad_renglones ?? 0}</td>
+                <td>${escapar((o.estado || '').toUpperCase())}</td>
+                <td>
+                 <button
+  class="btn-secundario"
+  data-compras-detalle="${o.id}">
+  Ver detalle
+</button>
+                </td>
+              </tr>
+            `).join('') : `
+              <tr>
+                <td colspan="6" class="vacio">
+                  No hay órdenes para mostrar.
+                </td>
+              </tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+function renderListadoRecepciones() {
+  const disponibles = ordenes.filter(o =>
+    ['enviada', 'parcial'].includes(o.estado) &&
+    Number(o.cantidad_pendiente || 0) > 0
+  );
+
+  return `
+    <div class="barra">
+      <h3>Recepciones de mercadería</h3>
+
+      <button class="btn-principal" id="compras-nueva-recepcion-directa">
+        + Recepción directa
+      </button>
+    </div>
+
+    <div id="compras-mensaje"></div>
+
+    <p>
+      Seleccioná una orden enviada o parcialmente recibida
+      para consultar sus cantidades pendientes.
+    </p>
+
+    <div style="overflow-x:auto">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>N.º orden</th>
+            <th>Fecha</th>
+            <th>Proveedor</th>
+            <th>Renglones</th>
+            <th>Pendiente</th>
+            <th>Estado</th>
+            <th>Acción</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${disponibles.length ? disponibles.map(o => `
+            <tr>
+              <td>${escapar(o.numero_orden)}</td>
+              <td>${escapar(o.fecha_orden)}</td>
+              <td>${escapar(o.proveedor)}</td>
+              <td>${escapar(o.cantidad_renglones)}</td>
+              <td>${escapar(o.cantidad_pendiente)}</td>
+              <td>${escapar(o.estado.toUpperCase())}</td>
+              <td>
+                <button
+                  class="btn-secundario"
+                  data-compras-recepcion-detalle="${o.id}">
+                  Ver pendientes
+                </button>
+              </td>
+            </tr>
+          `).join('') : `
+            <tr>
+              <td colspan="7" class="vacio">
+                No hay órdenes pendientes de recepción.
+              </td>
+            </tr>
+          `}
+        </tbody>
+      </table>
+    </div>
+
+    <hr style="margin:25px 0">
+
+    <h3>Recepciones registradas</h3>
+
+    <p>
+      Historial de ingresos de mercadería, tanto de órdenes de compra
+      como de recepciones directas.
+    </p>
+
+    <div style="overflow-x:auto">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Fecha de recepción</th>
+            <th>Origen</th>
+            <th>Proveedor</th>
+            <th>N.º remito</th>
+            <th>Fecha del remito</th>
+            <th>Documentación</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${errorRecepciones ? `
+            <tr>
+              <td colspan="6" class="vacio">
+                No se pudo cargar el historial: ${escapar(errorRecepciones)}
+              </td>
+            </tr>
+          ` : recepcionesRegistradas.length
+            ? recepcionesRegistradas.map(r => {
+                const ordenRelacionada = Array.isArray(r.compras_ordenes)
+                  ? r.compras_ordenes[0]
+                  : r.compras_ordenes;
+
+                const orden = ordenRelacionada ||
+                  ordenes.find(o =>
+                    Number(o.id) === Number(r.orden_compra_id)
+                  );
+
+                const remito = Array.isArray(r.stock_remitos)
+                  ? r.stock_remitos[0]
+                  : r.stock_remitos;
+
+                const proveedorOrden = proveedores.find(p =>
+                  String(p.id) === String(
+                    orden?.proveedor_id
+                  )
+                );
+
+                const proveedor = proveedorOrden?.nombre ||
+                  orden?.proveedor ||
+                  remito?.proveedor ||
+                  '—';
+
+                const origen = orden
+                  ? `Orden N.º ${orden.numero_orden}`
+                  : 'Recepción directa';
+
+                const numeroRemito = r.numero_remito ||
+                  remito?.numero_remito ||
+                  '—';
+
+                const fechaRemito = r.fecha_remito ||
+                  remito?.fecha_remito ||
+                  '—';
+
+                const fechaRecepcion = r.recibido_en
+                  ? new Date(r.recibido_en).toLocaleString('es-AR')
+                  : '—';
+
+                const estadoDocumentacion =
+                  r.documentacion_estado === 'pendiente'
+                    ? 'Pendiente de facturación'
+                    : r.documentacion_estado === 'completa'
+                      ? 'Completa'
+                      : r.documentacion_estado || '—';
+
+                return `
+                  <tr>
+                    <td>${escapar(fechaRecepcion)}</td>
+                    <td>${escapar(origen)}</td>
+                    <td>${escapar(proveedor)}</td>
+                    <td>${escapar(numeroRemito)}</td>
+                    <td>${escapar(fechaRemito)}</td>
+                    <td>${escapar(estadoDocumentacion)}</td>
+                  </tr>
+                `;
+              }).join('')
+            : `
+              <tr>
+                <td colspan="6" class="vacio">
+                  Todavía no hay recepciones registradas.
+                </td>
+              </tr>
+            `
+          }
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderListadoPresupuestos() {
+  const formatoImporte = new Intl.NumberFormat('es-AR', {
+    style: 'currency',
+    currency: 'ARS'
+  });
+
+  const filas = presupuestos.length
+    ? presupuestos.map(p => `
+        <tr>
+          <td>${escapar(p.fecha || '')}</td>
+          <td>${escapar(p.proveedores?.nombre || 'Proveedor no encontrado')}</td>
+          <td>${escapar(p.numero || '')}</td>
+          <td>${formatoImporte.format(Number(p.importe || 0))}</td>
+          <td>
+            <span class="estado ${p.estado === 'borrador' ? 'pendiente' : 'confirmado'}">
+              ${p.estado === 'borrador' ? 'Borrador' : 'Confirmado'}
+            </span>
+          </td>
+          <td>${escapar(p.archivo_nombre || '')}</td>
+          <td>
+            <button class="btn-secundario"
+              data-presupuesto-ver="${p.id}">
+              Ver documento
+            </button>
+            ${
+              p.estado === 'borrador'
+                ? `<button class="btn-principal"
+                    data-presupuesto-confirmar="${p.id}">
+                    Confirmar
+                  </button>`
+                : `<span>Movimiento: ${escapar(p.movimiento_proveedor_id || '')}</span>`
+            }
+          </td>
+        </tr>
+      `).join('')
+    : `
+        <tr>
+          <td colspan="7" class="vacio">
+            Todavía no hay presupuestos registrados.
+          </td>
+        </tr>
+      `;
+
+  return `
+    <div class="barra">
+      <h3>Presupuestos de proveedores</h3>
+      <button class="btn-principal" id="compras-nuevo-presupuesto">
+        + Nuevo presupuesto
+      </button>
+    </div>
+
+    <div id="compras-mensaje"></div>
+
+    ${
+      errorCargaPresupuestos
+        ? `<p style="color:#b42318">
+            Error al cargar presupuestos: ${escapar(errorCargaPresupuestos)}
+          </p>`
+        : ''
+    }
+
+    <div style="overflow-x:auto">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Proveedor</th>
+            <th>N.º presupuesto</th>
+            <th>Importe</th>
+            <th>Estado</th>
+            <th>Documento</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filas}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderFormularioPresupuesto() {
+  return `
+    <div class="barra">
+      <h3>Nuevo presupuesto</h3>
+
+      <button
+        class="btn-secundario"
+        id="compras-volver-presupuestos">
+        VOLVER
+      </button>
+    </div>
+
+    <div id="compras-mensaje"></div>
+
+      <h4>3. Documento original</h4>
+
+    <p>
+      Adjuntá el presupuesto en PDF o imagen JPG, JPEG o PNG.
+      El sistema preparará una versión optimizada para almacenarla.
+    </p>
+
+    <input
+      type="file"
+      id="presupuesto-archivo"
+      accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+
+    <p style="font-size:13px;color:#666">
+      El documento se almacenará en forma privada.
+    </p>
+    <h4>1. Datos del presupuesto</h4>
+
+    <div class="form-grid">
+      <div>
+        <label>Proveedor</label>
+
+        <select id="presupuesto-proveedor">
+          <option value="">Seleccionar proveedor</option>
+
+          ${proveedores.map(p => `
+            <option value="${p.id}">
+              ${escapar(p.nombre)}
+            </option>
+          `).join('')}
+        </select>
+      </div>
+
+      <div>
+        <label>Fecha del presupuesto</label>
+
+        <input
+          type="date"
+          id="presupuesto-fecha"
+          value="${new Date().toLocaleDateString('en-CA')}">
+      </div>
+
+      <div>
+        <label>Número de presupuesto</label>
+
+        <input
+          type="text"
+          id="presupuesto-numero"
+          placeholder="Número del proveedor">
+      </div>
+
+      <div>
+        <label>Importe total</label>
+
+        <input
+          type="number"
+          id="presupuesto-importe"
+          min="0"
+          step="0.01"
+          placeholder="0.00">
+      </div>
+    </div>
+
+    <hr style="margin:22px 0">
+
+    <h4>2. Artículos del presupuesto</h4>
+
+    <p>
+      Cargá los artículos tal como aparecen en el presupuesto
+      del proveedor, sin necesidad de que coincidan con los
+      productos físicos de Stock.
+    </p>
+
+  <div style="overflow-x:auto">
+  <table class="tabla">
+    <thead>
+      <tr>
+        <th>Código proveedor</th>
+        <th>Descripción</th>
+        <th>Cantidad</th>
+        <th>Unidad</th>
+        <th>Precio unitario</th>
+        <th>Importe</th>
+        <th></th>
+      </tr>
+    </thead>
+
+    <tbody>
+      ${itemsPresupuesto.map((item, i) => `
+        <tr>
+          <td>
+            <input
+              data-presupuesto-campo="codigo_proveedor"
+              data-index="${i}"
+              value="${escapar(item.codigo_proveedor)}">
+          </td>
+
+          <td>
+            <input
+              data-presupuesto-campo="descripcion_proveedor"
+              data-index="${i}"
+              value="${escapar(item.descripcion_proveedor)}">
+          </td>
+
+          <td>
+            <input
+              type="number"
+              min="0"
+              step="0.001"
+              data-presupuesto-campo="cantidad"
+              data-index="${i}"
+              value="${item.cantidad}">
+          </td>
+
+          <td>
+            <input
+              data-presupuesto-campo="unidad_medida"
+              data-index="${i}"
+              value="${escapar(item.unidad_medida)}">
+          </td>
+
+          <td>
+            <input
+              type="number"
+              min="0"
+              step="0.0001"
+              data-presupuesto-campo="precio_unitario"
+              data-index="${i}"
+              value="${item.precio_unitario}">
+          </td>
+
+          <td>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              data-presupuesto-campo="importe"
+              data-index="${i}"
+              value="${item.importe}">
+          </td>
+
+          <td>
+            <button
+              type="button"
+              data-presupuesto-quitar="${i}">
+              Quitar
+            </button>
+          </td>
+        </tr>
+      `).join('')}
+
+      ${itemsPresupuesto.length === 0 ? `
+        <tr>
+          <td colspan="7">
+            Todavía no agregaste artículos.
+          </td>
+        </tr>
+      ` : ''}
+    </tbody>
+  </table>
+</div>
+
+<button
+  type="button"
+  id="presupuesto-agregar-item"
+  style="margin-top:12px">
+  + Agregar artículo
+</button>
+
+    <hr style="margin:22px 0">
+
+  
+    <div style="margin-top:20px">
+  <button
+    type="button"
+    class="btn-principal"
+    id="presupuesto-validar">
+    Guardar como borrador
+  </button>
+</div>
+  `;
+}
+
+function normalizarTextoRemito(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[.,:;()[\]"]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function obtenerDatosRemito() {
+  const texto = normalizarTextoRemito(textoRemitoReconocido);
+
+  if (!texto) return null;
+
+  const numero = texto.match(
+    /REMITO\s*(?:N\s*[°º.]?\s*)?(\d{4,})/i
+  );
+
+  const fecha = texto.match(
+    /\b(\d{2})\/(\d{2})\/(\d{4})\b/
+  );
+
+  const proveedorEncontrado = proveedores.find(p => {
+    const nombre = normalizarTextoRemito(p.nombre);
+    return nombre && texto.includes(nombre);
+  });
+
+  const articulos = itemsRecepcionDirecta.map(item => {
+    const descripcion = normalizarTextoRemito(item.descripcion);
+
+    let cantidadRemito = null;
+
+if (descripcion) {
+  const descripcionRegex = descripcion
+    .split(' ')
+    .map(parte => parte.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('\\s+');
+
+  // Acepta cantidades antes de la descripción:
+  // 10 KIT 5+ SGV
+  // 10.00 KIT 5+ SGV (el OCR puede separar el decimal)
+  const expresionAntes = new RegExp(
+    '(\\d+(?:\\s+\\d{1,2})?)\\s+' + descripcionRegex,
+    'i'
+  );
+
+  // También acepta cantidades después de la descripción:
+  // KIT 5+ SGV 10
+  // KIT 5+ SGV 10.00
+  const expresionDespues = new RegExp(
+    descripcionRegex + '\\s+(\\d+(?:\\s+\\d{1,2})?)',
+    'i'
+  );
+
+  const coincidenciaAntes = texto.match(expresionAntes);
+  const coincidenciaDespues = texto.match(expresionDespues);
+
+  const coincidencia = coincidenciaAntes || coincidenciaDespues;
+
+  if (coincidencia) {
+    const valor = coincidencia[1]
+      .replace(/\s+/g, '.')
+      .replace(',', '.');
+
+    const cantidad = Number(valor);
+
+    if (Number.isFinite(cantidad)) {
+      cantidadRemito = cantidad;
+    }
+  }
+}
+    const archivos = item.archivosExcel || [];
+
+    const filasPorArchivo = archivos.map(archivo => ({
+      nombre: archivo.nombre,
+      filas: (archivo.filas || []).length
+    }));
+
+    return {
+      descripcion: item.descripcion,
+      cantidadRecepcion: Number(item.cantidad),
+      cantidadRemito,
+      archivos: filasPorArchivo
+    };
+  });
+
+  return {
+    numero: numero ? numero[1] : '',
+    fecha: fecha
+      ? `${fecha[3]}-${fecha[2]}-${fecha[1]}`
+      : '',
+    proveedor: proveedorEncontrado
+      ? proveedorEncontrado.nombre
+      : '',
+    proveedorCoincide: Boolean(proveedorEncontrado) &&
+      normalizarTextoRemito(proveedorEncontrado.nombre) ===
+      normalizarTextoRemito(
+        proveedores.find(p =>
+          String(p.id) === String(proveedorRecepcionDirecta)
+        )?.nombre
+      ),
+    articulos
+  };
+}
+
+function renderConfirmacionDatosRemito() {
+  if (!datosRemitoPendientes) return '';
+
+  const datos = datosRemitoPendientes;
+
+  const proveedorActual = proveedores.find(
+    p => String(p.id) === String(proveedorRecepcionDirecta)
+  );
+
+  const proveedorDetectado = proveedores.find(
+    p => normalizarTextoRemito(p.nombre) ===
+         normalizarTextoRemito(datos.proveedor)
+  );
+
+  const proveedorDiferente =
+    proveedorDetectado &&
+    proveedorActual &&
+    String(proveedorDetectado.id) !== String(proveedorActual.id);
+
+  return `
+    <div style="
+      border:1px solid #1565B8;
+      border-radius:8px;
+      padding:14px;
+      margin-top:16px;
+      background:#f3f7fc;
+    ">
+      <h4 style="margin-top:0">
+        Datos detectados del remito
+      </h4>
+
+      <p>
+        <strong>Proveedor:</strong>
+        ${escapar(datos.proveedor || 'No reconocido')}
+      </p>
+
+      <p>
+        <strong>Número de remito:</strong>
+        ${escapar(datos.numero || 'No reconocido')}
+      </p>
+
+      <p>
+        <strong>Fecha:</strong>
+        ${datos.fecha
+          ? escapar(datos.fecha.split('-').reverse().join('/'))
+          : 'No reconocida'}
+      </p>
+
+      ${proveedorDiferente && itemsRecepcionDirecta.length ? `
+        <p style="color:#b42318">
+          El proveedor detectado es diferente al seleccionado y ya
+          agregaste artículos. Para evitar perder esos artículos,
+          primero revisá el proveedor y la recepción.
+        </p>
+      ` : ''}
+
+      <button
+        type="button"
+        class="btn-principal"
+        id="compras-confirmar-datos-remito"
+        style="margin-top:8px">
+        Confirmar datos del remito
+      </button>
+
+      <button
+        type="button"
+        class="btn-secundario"
+        id="compras-descartar-datos-remito"
+        style="margin-top:8px">
+        Revisar manualmente
+      </button>
+    </div>
+  `;
+}
+
+function renderComparacionRemito() {
+  const datos = obtenerDatosRemito();
+
+  if (!datos) return '';
+
+  const estado = (correcto, texto) => `
+    <span style="
+      color:${correcto ? '#16803c' : '#b42318'};
+      font-weight:bold">
+      ${correcto ? '✓' : '⚠'} ${texto}
+    </span>
+  `;
+
+  return `
+    <div style="
+      border:1px solid #d0d7de;
+      border-radius:8px;
+      padding:14px;
+      margin-top:16px;
+      background:#f8fafc;
+    ">
+      <h4 style="margin-top:0">
+        1.1. Comparación del remito con la recepción
+      </h4>
+
+      <p>
+        <strong>Número reconocido:</strong>
+        ${datos.numero || 'No reconocido'}
+        ${
+          datos.numero
+            ? estado(
+                !numeroRemitoDirecto ||
+                numeroRemitoDirecto.replace(/\D/g, '') === datos.numero,
+                'Número'
+              )
+            : ''
+        }
+      </p>
+
+      <p>
+        <strong>Fecha reconocida:</strong>
+        ${datos.fecha
+          ? escapar(datos.fecha.split('-').reverse().join('/'))
+          : 'No reconocida'}
+        ${
+          datos.fecha
+            ? estado(
+                !fechaRemitoDirecto ||
+                fechaRemitoDirecto === datos.fecha,
+                'Fecha'
+              )
+            : ''
+        }
+      </p>
+
+      <p>
+        <strong>Proveedor reconocido:</strong>
+        ${escapar(datos.proveedor || 'No identificado en el listado')}
+        ${
+          datos.proveedor
+            ? estado(datos.proveedorCoincide, 'Proveedor')
+            : ''
+        }
+      </p>
+
+      <div style="overflow-x:auto">
+        <table class="tabla">
+          <thead>
+            <tr>
+              <th>Artículo</th>
+              <th>Cantidad remito</th>
+              <th>Cantidad recepción</th>
+              <th>Resultado</th>
+              <th>Excel</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${datos.articulos.map(item => {
+              const coincide =
+                item.cantidadRemito !== null &&
+                item.cantidadRemito === item.cantidadRecepcion;
+
+              const filasExcel = item.archivos.length
+                ? Math.max(...item.archivos.map(a => a.filas))
+                : 0;
+
+              return `
+                <tr>
+                  <td>${escapar(item.descripcion)}</td>
+
+                  <td>
+                    ${item.cantidadRemito === null
+                      ? 'No identificado'
+                      : escapar(item.cantidadRemito)}
+                  </td>
+
+                  <td>${escapar(item.cantidadRecepcion)}</td>
+
+                  <td>
+                    ${
+                      item.cantidadRemito === null
+                        ? estado(false, 'Revisar manualmente')
+                        : estado(coincide, coincide
+                            ? 'Coincide'
+                            : 'Diferencia')
+                    }
+                  </td>
+
+                  <td>
+                    ${item.archivos.length
+                      ? `${item.archivos.length} archivo(s). Mayor cantidad de filas: ${filasExcel}`
+                      : 'Sin Excel'}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+
+            ${!datos.articulos.length ? `
+              <tr>
+                <td colspan="5" class="vacio">
+                  Primero agregá los artículos de la recepción.
+                </td>
+              </tr>
+            ` : ''}
+          </tbody>
+        </table>
+      </div>
+
+      <p style="font-size:13px;color:#555;margin-bottom:0">
+        Esta comparación es orientativa. Las filas de Excel indican
+        registros leídos, no certifican que las series estén completas
+        ni que sean correctas. La revisión y confirmación siguen siendo
+        manuales.
+      </p>
+    </div>
+  `;
+}
+
+function renderConfirmacionDatosRemito() {
+  const datos = datosRemitoPendientes;
+
+  if (!datos) return '';
+
+  const hayDatos = datos.numero || datos.fecha || datos.proveedor;
+
+  if (!hayDatos) {
+    return `
+      <div style="
+        margin-top:14px;
+        padding:14px;
+        border:1px solid #e0a000;
+        border-radius:8px;
+      ">
+        <strong>No se pudieron identificar los datos principales.</strong>
+        <p>Completá proveedor, número y fecha manualmente.</p>
+
+        <button
+          type="button"
+          class="btn-secundario"
+          id="compras-descartar-datos-remito">
+          Cerrar
+        </button>
+      </div>
+    `;
+  }
+
+  return `
+    <div style="
+      margin-top:14px;
+      padding:14px;
+      border:1px solid #1565B8;
+      border-radius:8px;
+      background:#f4f8fc;
+    ">
+      <h4 style="margin-top:0">
+        Datos detectados: revisar antes de aplicar
+      </h4>
+
+      <p>
+        <strong>Proveedor:</strong>
+        ${escapar(datos.proveedor || 'No reconocido')}
+      </p>
+
+      <p>
+        <strong>Número de remito:</strong>
+        ${escapar(datos.numero || 'No reconocido')}
+      </p>
+
+      <p>
+        <strong>Fecha:</strong>
+        ${datos.fecha
+          ? escapar(datos.fecha.split('-').reverse().join('/'))
+          : 'No reconocida'}
+      </p>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+        <button
+          type="button"
+          class="btn-principal"
+          id="compras-confirmar-datos-remito">
+          Confirmar datos del remito
+        </button>
+
+        <button
+          type="button"
+          class="btn-secundario"
+          id="compras-descartar-datos-remito">
+          Descartar
+        </button>
+      </div>
+    </div>
+  `;
+}
+function renderRecepcionDirecta() {
+  const opcionesColumnas = (seleccionada) => `
+    <option value="">Seleccionar columna</option>
+    ${excelRecepcionColumnas.map(col => `
+      <option value="${escapar(col)}"
+        ${seleccionada === col ? 'selected' : ''}>
+        ${escapar(col)}
+      </option>
+    `).join('')}
+  `;
+
+  const proveedorSeleccionado = proveedores.find(
+    p => String(p.id) === String(proveedorRecepcionDirecta)
+  );
+
+  const filas = excelRecepcionFilas.map((fila, index) => ({
+    numero: index + 1,
+    exterior: String(fila[columnasExcelRecepcion.exterior] ?? '').trim(),
+    mg22: String(fila[columnasExcelRecepcion.mg22] ?? '').trim(),
+    mg33: String(fila[columnasExcelRecepcion.mg33] ?? '').trim()
+  })).filter(f => f.exterior || f.mg22 || f.mg33);
+
+  const completas = filas.filter(f =>
+    f.exterior && f.mg22 && f.mg33
+  );
+
+  const incompletas = filas.length - completas.length;
+
+  const identificaciones = [
+    ...filas.map(f => f.exterior),
+    ...filas.map(f => f.mg22),
+    ...filas.map(f => f.mg33)
+  ].filter(Boolean);
+
+  const duplicadas = identificaciones.filter(
+    (valor, index) => identificaciones.indexOf(valor) !== index
+  );
+
+  const columnasSeleccionadas =
+    columnasExcelRecepcion.exterior &&
+    columnasExcelRecepcion.mg22 &&
+    columnasExcelRecepcion.mg33 &&
+    new Set([
+      columnasExcelRecepcion.exterior,
+      columnasExcelRecepcion.mg22,
+      columnasExcelRecepcion.mg33
+    ]).size === 3;
+
+  const validacionCorrecta =
+    filas.length > 0 &&
+    completas.length === filas.length &&
+    duplicadas.length === 0 &&
+    columnasSeleccionadas;
+
+  return `
+    <div class="barra">
+      <h3>Recepción directa de mercadería</h3>
+
+      <button class="btn-secundario" id="compras-volver-recepciones">
+        VOLVER
+      </button>
+    </div>
+
+    <div id="compras-mensaje"></div>
+
+    <h4>1. Datos del remito</h4>
+
+    <div class="form-grid">
+      <div>
+        <label>Proveedor</label>
+        <select id="compras-directa-proveedor">
+          <option value="">Seleccionar proveedor</option>
+          ${proveedores.map(p => `
+            <option value="${p.id}"
+              ${String(proveedorRecepcionDirecta) === String(p.id) ? 'selected' : ''}>
+              ${escapar(p.nombre)}
+            </option>
+          `).join('')}
+        </select>
+      </div>
+
+      <div>
+        <label>Número de remito</label>
+        <input
+          type="text"
+          id="compras-directa-remito"
+          value="${escapar(numeroRemitoDirecto)}"
+          placeholder="Ej.: 00008686">
+      </div>
+
+      <div>
+        <label>Fecha del remito</label>
+        <input
+          type="date"
+          id="compras-directa-fecha"
+          value="${escapar(fechaRemitoDirecto)}">
+      </div>
+
+      <div>
+        <label>Estado de documentación</label>
+        <select id="compras-directa-documentacion">
+          <option value="pendiente"
+            ${documentacionRecepcionDirecta === 'pendiente' ? 'selected' : ''}>
+            Pendiente
+          </option>
+          <option value="completa"
+            ${documentacionRecepcionDirecta === 'completa' ? 'selected' : ''}>
+            Completa
+          </option>
+        </select>
+      </div>
+    </div>
+
+    <div style="margin-top:12px">
+      <label>Observaciones</label>
+      <textarea
+        id="compras-directa-observaciones"
+        rows="2"
+        placeholder="Observaciones de la recepción...">${escapar(observacionesRecepcionDirecta)}</textarea>
+    </div>
+
+        <div style="
+      border:1px solid #d0d7de;
+      border-radius:8px;
+      padding:14px;
+      margin-top:16px;
+    ">
+      <h4 style="margin-top:0">Adjuntar remito (PDF o foto)</h4>
+
+      <p>
+        Podés seleccionar una foto o un PDF del remito.
+        El documento se procesa temporalmente en este navegador:
+        no se guarda ni se sube al sistema.
+      </p>
+
+      <input
+        type="file"
+        id="compras-directa-archivo-remito"
+        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+        ${procesandoRemito ? 'disabled' : ''}
+        style="display:block;margin:10px 0">
+
+      ${nombreArchivoRemito ? `
+        <p>
+          <strong>Archivo leído:</strong>
+          ${escapar(nombreArchivoRemito)}
+        </p>
+      ` : ''}
+
+      ${procesandoRemito ? `
+        <p style="color:#1565B8">
+          Procesando documento. Esto puede demorar unos momentos...
+        </p>
+      ` : ''}
+
+      ${textoRemitoReconocido ? `
+        <label>Texto reconocido del remito (revisar)</label>
+        <textarea
+          id="compras-directa-texto-remito"
+          rows="10"
+          readonly
+          style="width:100%;font-family:monospace"
+        >${escapar(textoRemitoReconocido)}</textarea>
+
+        <button
+          type="button"
+          class="btn-secundario"
+          id="compras-directa-quitar-remito">
+          Quitar documento leído
+        </button>
+      ` : ''}
+       </div>
+
+        
+    ${renderConfirmacionDatosRemito()}
+
+${renderComparacionRemito()}
+
+    <hr style="margin:22px 0">
+
+    <h4>2. Artículos y cantidades recibidas</h4>
+
+    <div class="form-grid">
+      <div>
+        <label>Artículo / equivalencia del proveedor</label>
+        <select id="compras-directa-equivalencia"
+          ${!proveedorSeleccionado ? 'disabled' : ''}>
+          <option value="">Seleccionar artículo</option>
+          ${equivalencias.map(e => `
+            <option value="${e.id}">
+              ${escapar(e.codigo_proveedor || '')}
+              ${e.codigo_proveedor ? ' - ' : ''}
+              ${escapar(e.descripcion_proveedor)}
+            </option>
+          `).join('')}
+        </select>
+      </div>
+
+      <div>
+        <label>Cantidad recibida</label>
+        <input
+          type="number"
+          id="compras-directa-cantidad"
+          min="1"
+          step="1"
+          value="1">
+      </div>
+
+      <div>
+        <label>Unidad de medida</label>
+        <input
+          type="text"
+          id="compras-directa-unidad"
+          value="UNIDAD">
+      </div>
+    </div>
+
+    <button
+      type="button"
+      class="btn-secundario"
+      id="compras-directa-agregar-articulo"
+      style="margin-top:12px"
+      ${!proveedorSeleccionado ? 'disabled' : ''}>
+      + Agregar artículo
+    </button>
+
+    <div style="overflow-x:auto;margin-top:16px">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Artículo</th>
+            <th>Cantidad recibida</th>
+            <th>Unidad</th>
+            <th>Acción</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${itemsRecepcionDirecta.length
+            ? itemsRecepcionDirecta.map((item, index) => `
+              <tr>
+                <td>${escapar(item.descripcion)}</td>
+                <td>${escapar(item.cantidad)}</td>
+                <td>${escapar(item.unidad)}</td>
+                <td>
+                  <button
+                    type="button"
+                    class="btn-secundario"
+                    data-compras-directa-quitar="${index}">
+                    Quitar
+                  </button>
+                </td>
+              </tr>
+            `).join('')
+            : `
+              <tr>
+                <td colspan="4" class="vacio">
+                  Todavía no agregaste artículos.
+                </td>
+              </tr>
+            `}
+        </tbody>
+      </table>
+    </div>
+
+    <hr style="margin:22px 0">
+
+   <h4>3. Archivos Excel por artículo</h4>
+
+<p>
+  Cada artículo tiene su propio importador. Podés seleccionar varios
+  archivos para un mismo artículo o distribuirlos entre distintos artículos.
+  Los archivos se leen en el navegador y no se guardan en el sistema.
+</p>
+
+${itemsRecepcionDirecta.length ? itemsRecepcionDirecta.map((item, index) => {
+  const requiereSerie = (item.componentes || []).some(
+    comp => comp.lleva_serie
+  );
+
+  return `
+    <div style="
+      border:1px solid #d0d7de;
+      border-radius:8px;
+      padding:14px;
+      margin:14px 0;
+    ">
+      <h4 style="margin-top:0">
+        ${escapar(item.descripcion)}
+      </h4>
+
+      <p>
+        Cantidad recibida:
+        <strong>${escapar(item.cantidad)} ${escapar(item.unidad)}</strong>
+      </p>
+
+      <div style="margin:10px 0">
+        ${(item.componentes || []).map(comp => `
+          <div style="margin:5px 0">
+            <strong>${escapar(comp.producto)}</strong>
+            · ${escapar(comp.cantidad_por_articulo)} por artículo
+            · ${comp.lleva_serie
+              ? '<span style="color:#1565B8">Requiere identificación</span>'
+              : 'Sin identificación serializada'}
+          </div>
+        `).join('')}
+      </div>
+
+      ${requiereSerie ? `
+        <label>
+          <strong>Agregar archivos Excel de este artículo</strong>
+        </label>
+
+        <input
+          type="file"
+          accept=".xls,.xlsx"
+          multiple
+          data-compras-excel-item="${index}"
+          style="display:block;margin-top:8px">
+
+        
+${(item.archivosExcel || []).length ? `
+  <div style="margin-top:12px">
+    <strong>Archivos importados:</strong>
+
+    ${item.archivosExcel.map((archivo, archivoIndex) => {
+      
+
+      const columnas = archivo.columnas || Object.keys(archivo.filas?.[0] || {});
+
+const componentesSerializados = (item.componentes || [])
+  .filter(comp => comp.lleva_serie);
+
+const componente = componentesSerializados.length === 1
+  ? componentesSerializados[0]
+  : null;
+
+const productoId = Number(componente?.producto_id);
+
+const configuracion = componente
+  ? obtenerConfiguracionIdentificacion(productoId)
+  : null;
+
+const campos = configuracion
+  ? [
+      ...(configuracion.exterior
+        ? [{
+            tipo: 'exterior',
+            nombre: 'Código exterior'
+          }]
+        : []),
+
+      ...Array.from(
+        { length: configuracion.cantidadSeries },
+        (_, index) => ({
+          tipo: `serie${index + 1}`,
+          nombre: `Serie interna ${index + 1}`,
+          esSerie: true
+        })
+      )
+    ]
+  : [];
+
+archivo.columnasAsignadas = archivo.columnasAsignadas || {
+  exterior: '',
+  serie1: '',
+  serie2: ''
+};
+
+archivo.tiposSeries = archivo.tiposSeries || {
+  serie1: '',
+  serie2: ''
+};
+
+const opciones = (tipo) => `
+  <select
+    data-compras-columna-tipo="${tipo}"
+    data-compras-columna-item="${index}"
+    data-compras-excel-archivo="${archivoIndex}">
+    <option value="">Seleccionar columna</option>
+    ${columnas.map(col => {
+      const ejemplo = String(archivo.filas?.[0]?.[col] ?? '').trim();
+
+      return `
+        <option value="${escapar(col)}"
+          ${archivo.columnasAsignadas[tipo] === col ? 'selected' : ''}>
+          ${escapar(col)}${ejemplo ? ` — ${escapar(ejemplo)}` : ''}
+        </option>
+      `;
+    }).join('')}
+  </select>
+`;
+
+const opcionesTipoSerie = (tipo) => {
+  const valor = archivo.tiposSeries[tipo] || '';
+  const prefijos = ['MG22', 'MG31', 'MG33', 'TT18'];
+ const esPersonalizado =
+  valor && !prefijos.includes(valor) && valor !== '__OTRO__';
+
+const mostrarPersonalizado =
+  valor === '__OTRO__' || esPersonalizado;
+
+  return `
+    <select
+      data-compras-serie-tipo="${tipo}"
+      data-compras-columna-item="${index}"
+      data-compras-excel-archivo="${archivoIndex}">
+      <option value="">Seleccionar tipo</option>
+
+      ${prefijos.map(nombre => `
+        <option value="${nombre}"
+          ${valor === nombre ? 'selected' : ''}>
+          ${nombre}
+        </option>
+      `).join('')}
+
+      <option value="otro"
+       value="${esPersonalizado ? escapar(valor) : ''}">
+        OTRO
+      </option>
+    </select>
+
+    ${esPersonalizado ? `
+      <input
+        type="text"
+        value="${esPersonalizado ? escapar(valor) : ''}"
+        data-compras-prefijo-personalizado="${tipo}"
+        data-compras-columna-item="${index}"
+        data-compras-excel-archivo="${archivoIndex}"
+        placeholder="Escribí el prefijo"
+        style="margin-top:6px">
+    ` : ''}
+  `;
+};
+
+const asignadas =
+  campos.length > 0 &&
+  campos.every(campo =>
+    archivo.columnasAsignadas[campo.tipo] &&
+    (!campo.esSerie || archivo.tiposSeries[campo.tipo])
+  ) &&
+  new Set(campos.map(campo =>
+    archivo.columnasAsignadas[campo.tipo]
+  )).size === campos.length;
+
+const filasLeidas = (archivo.filas || []).map(fila => {
+  const valores = {};
+
+  campos.forEach(campo => {
+    valores[campo.tipo] = String(
+      fila[archivo.columnasAsignadas[campo.tipo]] ?? ''
+    ).trim();
+  });
+
+  return valores;
+}).filter(fila => Object.values(fila).some(Boolean));
+      return `
+        <div style="margin-top:14px;padding:12px;border:1px solid #d0d7de;border-radius:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <strong>${escapar(archivo.nombre)}</strong>
+            <span>${(archivo.filas || []).length} filas</span>
+
+            <button
+              type="button"
+              class="btn-secundario"
+              data-compras-quitar-excel="${index}"
+              data-compras-excel-archivo="${archivoIndex}">
+              Quitar
+            </button>
+          </div>
+
+          ${campos.length ? `
+          <div class="form-grid" style="margin-top:12px">
+  ${campos.map(campo => `
+    <div>
+      <label>${escapar(campo.nombre)}</label>
+
+      ${campo.esSerie ? `
+        <label style="font-size:12px;margin-top:6px">
+          Tipo de serie
+        </label>
+        ${opcionesTipoSerie(campo.tipo)}
+      ` : ''}
+
+      <label style="font-size:12px;margin-top:6px">
+        Columna del Excel
+      </label>
+      ${opciones(campo.tipo)}
+    </div>
+  `).join('')}
+</div>
+
+            ${asignadas ? `
+              <div style="overflow-x:auto;margin-top:14px">
+                <table class="tabla">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      ${campos.map(campo => `<th>${escapar(campo.nombre)}</th>`).join('')}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${filasLeidas.map((fila, filaIndex) => `
+                      <tr>
+                        <td>${filaIndex + 1}</td>
+                        ${campos.map(campo => `<td>${escapar(fila[campo.tipo] || '')}</td>`).join('')}
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            ` : `
+              <p class="vacio" style="margin-top:12px">
+                Seleccioná las ${campos.length} columnas correspondientes.
+              </p>
+            `}
+          ` : `
+            <p class="vacio" style="margin-top:12px">
+              No hay configuración de identificación para el producto ${productoId || 'sin identificar'}.
+            </p>
+          `}
+        </div>
+      `;
+    }).join('')}
+
+  </div>
+` : `
+  <p class="vacio" style="margin-top:10px">
+    Todavía no se importaron archivos para este artículo.
+  </p>
+`}
+
+      ` : `
+        <p class="vacio">
+          Este artículo no requiere archivos de identificación.
+        </p>
+      `}
+    </div>
+  `;
+}).join('') : `
+  <p class="vacio">
+    Primero agregá los artículos de la recepción.
+  </p>
+`}
+    <hr style="margin:22px 0">
+
+   <div style="
+  display:flex;
+  justify-content:flex-end;
+  margin-top:20px;
+  padding:16px;
+  border:1px solid #d0d7de;
+  border-radius:8px;
+">
+  <button
+    type="button"
+    class="btn-principal"
+    id="compras-directa-confirmar-ingreso">
+    ACEPTAR E INGRESAR REMITO
+  </button>
+</div>
+  `;
+}
+
+// CONFIGURACIÓN DE IDENTIFICACIONES PARA RECEPCIONES
+function obtenerConfiguracionIdentificacion(productoId) {
+  const id = Number(productoId);
+
+  // Kits SGV: código exterior + dos series internas
+  const kitsDosSeries = [116, 117, 118, 119, 139, 140];
+
+  if (kitsDosSeries.includes(id)) {
+    return {
+      exterior: true,
+      cantidadSeries: 2
+    };
+  }
+
+  // Cilindros: una serie interna, sin código exterior
+  const cilindros = [4, 5, 6, 7, 10, 11, 12, 13, 14];
+
+  if (cilindros.includes(id)) {
+    return {
+      exterior: false,
+      cantidadSeries: 1
+    };
+  }
+
+  // Minikit 5+ con rampa y regulador
+  if (id === 37) {
+    return {
+      exterior: true,
+      cantidadSeries: 1
+    };
+  }
+
+  // Productos con una serie interna
+  if ([55, 57, 68].includes(id)) {
+    return {
+      exterior: false,
+      cantidadSeries: 1
+    };
+  }
+
+  // Producto todavía sin configuración confirmada
+  return null;
+}
+function renderDetalleRecepcion() {
+  const o = ordenRecepcionSeleccionada;
+
+  if (!o) {
+    return `
+      <p class="vacio">No se encontró la orden seleccionada.</p>
+      <button class="btn-secundario" id="compras-volver-recepciones">
+        VOLVER
+      </button>
+    `;
+  }
+
+  const itemsPendientes = (o.items || []).filter(i =>
+    Number(i.cantidad_pendiente || 0) > 0
+  );
+
+  return `
+    <div class="barra">
+      <h3>Recepción de orden N.º ${escapar(o.numero_orden)}</h3>
+
+      <button class="btn-secundario" id="compras-volver-recepciones">
+        VOLVER
+      </button>
+    </div>
+
+    <div id="compras-mensaje"></div>
+
+    <p><strong>Proveedor:</strong> ${escapar(o.proveedor)}</p>
+    <p><strong>Fecha:</strong> ${escapar(o.fecha_orden)}</p>
+   <section style="
+  margin:16px 0;
+  padding:14px;
+  border:1px solid #ccc;
+  border-radius:8px;
+">
+  <h4>Documentación de la recepción</h4>
+
+  <label style="
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin-bottom:12px;
+  ">
+    <input
+      type="checkbox"
+      id="compras-orden-sin-remito"
+      ${remitoOrden.sinRemito ? 'checked' : ''}
+      ${remitoOrden.procesando ? 'disabled' : ''}
+    >
+    La mercadería llegó sin remito externo
+  </label>
+
+  ${!remitoOrden.sinRemito ? `
+    <h4>Remito de esta recepción</h4>
+
+    <label>
+      Foto o PDF del remito
+      <input
+        type="file"
+        id="compras-orden-archivo-remito"
+        accept="application/pdf,image/*"
+      >
+    </label>
+
+    <small>
+      El archivo se utiliza solamente para leer los datos.
+      No se guarda en el sistema.
+    </small>
+
+    ${remitoOrden.procesando ? `
+      <p>LEYENDO REMITO...</p>
+    ` : ''}
+
+    ${remitoOrden.datosPendientes ? `
+      <div style="margin-top:12px;padding:10px;background:rgba(128,128,128,0.08)">
+        <strong>Datos detectados:</strong>
+        <p>Proveedor: ${escapar(remitoOrden.datosPendientes.proveedor || 'No detectado')}</p>
+        <p>Número: ${escapar(remitoOrden.datosPendientes.numero || 'No detectado')}</p>
+        <p>Fecha: ${escapar(remitoOrden.datosPendientes.fecha || 'No detectada')}</p>
+
+        <button
+          type="button"
+          class="btn-principal"
+          id="compras-orden-confirmar-datos-remito"
+        >
+          CONFIRMAR DATOS DETECTADOS
+        </button>
+
+        <button
+          type="button"
+          class="btn-secundario"
+          id="compras-orden-descartar-datos-remito"
+        >
+          DESCARTAR DETECCIÓN
+        </button>
+      </div>
+    ` : ''}
+
+    <div style="
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+      gap:10px;
+      margin-top:14px;
+    ">
+      <label>
+        Número de remito
+        <input
+          type="text"
+          id="compras-orden-numero-remito"
+          value="${escapar(remitoOrden.numero)}"
+          style="width:100%"
+        >
+      </label>
+
+      <label>
+        Fecha del remito
+        <input
+          type="date"
+          id="compras-orden-fecha-remito"
+          value="${escapar(remitoOrden.fecha)}"
+          style="width:100%"
+        >
+      </label>
+    </div>
+  ` : `
+    <p>
+      Se registrará la recepción física sin número ni fecha de remito.
+      La mercadería ingresará igualmente al stock y quedará vinculada
+      a esta orden de compra.
+    </p>
+  `}
+</section>
+    <p><strong>Estado:</strong> ${escapar(o.estado.toUpperCase())}</p>
+
+    <h4>Artículos pendientes de recibir</h4>
+
+    <div style="overflow-x:auto">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Código proveedor</th>
+            <th>Descripción</th>
+            <th>Solicitado</th>
+            <th>Recibido</th>
+            <th>Pendiente</th>
+            <th>Cantidad que ingresa ahora</th>
+            <th>Componentes físicos</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${itemsPendientes.length ? itemsPendientes.map(i => {
+            const datosItem = datosRecepcionOrden[i.id] || {};
+            const cantidad = Number(datosItem.cantidad || 0);
+
+            return `
+              <tr>
+                <td>${escapar(i.codigo_proveedor || '-')}</td>
+                <td>${escapar(i.descripcion_proveedor)}</td>
+                <td>${escapar(i.cantidad_solicitada)}</td>
+                <td>${escapar(i.cantidad_recibida)}</td>
+                <td><strong>${escapar(i.cantidad_pendiente)}</strong></td>
+                <td>
+                  <input
+                    type="number"
+                    min="0"
+                    max="${Number(i.cantidad_pendiente)}"
+                    step="1"
+                    value="${cantidad}"
+                    data-recepcion-cantidad="${i.id}"
+                    style="width:110px"
+                  >
+                </td>
+                <td>
+                  ${(i.componentes || []).map(comp => `
+                    <div style="margin-bottom:6px">
+                      <strong>${escapar(comp.producto_nombre_snapshot)}</strong>
+                      <br>
+                      <small>
+                        ID ${escapar(comp.producto_id)}
+                        · ${comp.lleva_serie
+                          ? 'Requiere identificación'
+                          : 'Sin identificación serializada'}
+                        · ${escapar(comp.cantidad_por_articulo)} por artículo
+                      </small>
+                    </div>
+                  `).join('') || '-'}
+                </td>
+              </tr>
+            `;
+          }).join('') : `
+            <tr>
+              <td colspan="7" class="vacio">
+                Esta orden no tiene cantidades pendientes.
+              </td>
+            </tr>
+          `}
+        </tbody>
+      </table>
+    </div>
+
+    ${itemsPendientes.map(i => {
+      const datosItem = datosRecepcionOrden[i.id] || {};
+      const cantidad = Number(datosItem.cantidad || 0);
+
+      if (cantidad <= 0) return '';
+
+      const componentesSerializados = (i.componentes || []).filter(
+        comp => comp.lleva_serie === true
+      );
+
+      if (!componentesSerializados.length) return '';
+
+      return `
+        <section style="
+          margin-top:20px;
+          padding:14px;
+          border:1px solid #ccc;
+          border-radius:8px;
+        ">
+          <h4>${escapar(i.descripcion_proveedor)}</h4>
+
+        ${componentesSerializados.map(comp => {
+  const productoId = Number(comp.producto_id);
+
+  const configuracion =
+    obtenerConfiguracionIdentificacion(productoId);
+
+  const unidadesNecesarias =
+    cantidad * Number(comp.cantidad_por_articulo);
+
+  if (!configuracion) {
+    return `
+      <p class="vacio">
+        El componente ${escapar(comp.producto_nombre_snapshot)}
+        (ID ${productoId}) todavía no tiene definida su configuración
+        de identificación. No se podrá confirmar esta recepción
+        hasta configurarla.
+      </p>
+    `;
+  }
+
+  return `
+    <div style="margin-top:12px">
+      <strong>
+        ${escapar(comp.producto_nombre_snapshot)}
+        — ${unidadesNecesarias} unidad(es) a identificar
+      </strong>
+
+      ${Array.from({ length: unidadesNecesarias }, (_, index) => {
+        const numeroUnidad = index + 1;
+
+        const datosUnidad =
+          datosItem.identificaciones?.[productoId]?.[numeroUnidad] || {};
+
+        return `
+          <div style="
+            margin-top:12px;
+            padding:12px;
+            background:rgba(128,128,128,0.08);
+            border-radius:6px;
+          ">
+            <strong>Unidad ${numeroUnidad}</strong>
+
+            <div style="
+              display:grid;
+              grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+              gap:10px;
+              margin-top:8px;
+            ">
+
+              ${configuracion.exterior ? `
+                <label>
+                  <small>Código exterior</small>
+                  <input
+                    type="text"
+                    value="${escapar(datosUnidad.exterior || '')}"
+                    data-recepcion-identificacion
+                    data-item-id="${i.id}"
+                    data-producto-id="${productoId}"
+                    data-unidad="${numeroUnidad}"
+                    data-campo="exterior"
+                    style="width:100%"
+                  >
+                </label>
+              ` : ''}
+
+              ${Array.from(
+                { length: configuracion.cantidadSeries },
+                (_, serieIndex) => {
+                  const campo = `serie${serieIndex + 1}`;
+
+                  return `
+                    <label>
+                      <small>Serie interna ${serieIndex + 1}</small>
+
+                      <div style="display:flex;gap:5px">
+                        <select
+                          data-recepcion-prefijo
+                          data-item-id="${i.id}"
+                          data-producto-id="${productoId}"
+                          data-unidad="${numeroUnidad}"
+                          data-campo="${campo}"
+                          style="max-width:90px"
+                        >
+                          <option value="">Prefijo</option>
+                          <option value="MG22">MG22</option>
+                          <option value="MG31">MG31</option>
+                          <option value="MG33">MG33</option>
+                          <option value="TT18">TT18</option>
+                          <option value="otro">Otro</option>
+                        </select>
+
+                        <input
+                          type="text"
+                          value="${escapar(datosUnidad[campo] || '')}"
+                          data-recepcion-identificacion
+                          data-item-id="${i.id}"
+                          data-producto-id="${productoId}"
+                          data-unidad="${numeroUnidad}"
+                          data-campo="${campo}"
+                          placeholder="Número interno"
+                          style="width:100%"
+                        >
+                      </div>
+                    </label>
+                  `;
+                }
+              ).join('')}
+
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}).join('')}
+        </section>
+      `;
+    }).join('')}
+
+    ${itemsPendientes.length ? `
+      <div style="margin-top:20px">
+        <button
+          class="btn-principal"
+          id="compras-confirmar-recepcion-orden"
+        >
+          CONFIRMAR RECEPCIÓN E INGRESAR A STOCK
+        </button>
+      </div>
+    ` : ''}
+  `;
+} 
+
+
+function renderDetalleOrden() {
+  const o = ordenSeleccionada;
+
+  if (!o) return '<p>No se encontró la orden.</p>';
+
+  return `
+    <div id="compras-mensaje"></div>
+
+    <div class="barra">
+      <h3>Orden de compra N.º ${o.numero_orden}</h3>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+
+        ${o.estado === 'borrador' ? `
+          <button class="btn-principal" id="compras-marcar-enviada">
+            Marcar como enviada
+          </button>
+        ` : ''}
+
+        <button class="btn-principal" id="compras-imprimir-orden">
+          <i class="fa fa-print"></i> Imprimir / PDF
+        </button>
+
+        <button class="btn-secundario" id="compras-volver-listado">
+          VOLVER
+        </button>
+
+      </div>
+    </div>
+
+    <p><strong>Proveedor:</strong> ${escapar(o.proveedor)}</p>
+    <p><strong>Fecha:</strong> ${escapar(o.fecha_orden)}</p>
+    <p><strong>Estado:</strong> ${escapar((o.estado || '').toUpperCase())}</p>
+    <p><strong>Observaciones:</strong> ${escapar(o.observaciones || '-')}</p>
+
+    <h4>Renglones</h4>
+
+    <div style="overflow-x:auto">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Código proveedor</th>
+            <th>Descripción</th>
+            <th>Solicitado</th>
+            <th>Recibido</th>
+            <th>Pendiente</th>
+            <th>Unidad</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${(o.items || []).map(i => `
+            <tr>
+              <td>${escapar(i.codigo_proveedor || '-')}</td>
+              <td>${escapar(i.descripcion_proveedor)}</td>
+              <td>${i.cantidad_solicitada}</td>
+              <td>${i.cantidad_recibida ?? 0}</td>
+              <td>${i.cantidad_pendiente ?? i.cantidad_solicitada}</td>
+              <td>${escapar(i.unidad_medida || 'UNIDAD')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function imprimirOrdenCompra(o) {
+  if (!o) {
+    alert('No se encontró la orden de compra.');
+    return;
+  }
+
+  const ventana = window.open('', '_blank');
+
+  if (!ventana) {
+    alert('El navegador bloqueó la ventana de impresión. Permití las ventanas emergentes para este sitio.');
+    return;
+  }
+
+  const logo = new URL('./logo.png', window.location.href).href;
+
+  const fecha = String(o.fecha_orden || '').split('-').reverse().join('/');
+
+  const filas = (o.items || []).map(item => `
+    <tr>
+      <td>${escapar(item.codigo_proveedor || '-')}</td>
+      <td>${escapar(item.descripcion_proveedor || '')}</td>
+      <td class="centrado">${escapar(item.cantidad_solicitada)}</td>
+      <td class="centrado">${escapar(item.unidad_medida || 'UNIDAD')}</td>
+    </tr>
+  `).join('');
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8">
+      <title>Orden de compra ${escapar(o.numero_orden)} - Distribuidora SGV</title>
+
+      <style>
+        @page {
+          size: A4;
+          margin: 18mm;
+        }
+
+        * {
+          box-sizing: border-box;
+        }
+        .acciones-impresion {
+          text-align: center;
+          margin-bottom: 25px;
+        }
+
+        .acciones-impresion button {
+          background: #1565B8;
+          color: white;
+          border: none;
+          border-radius: 6px;
+          padding: 13px 24px;
+          font-size: 14px;
+          font-weight: bold;
+          cursor: pointer;
+        }
+
+        .acciones-impresion button:hover {
+          background: #104d8c;
+        }
+        body {
+          font-family: Arial, sans-serif;
+          color: #222;
+          font-size: 12px;
+          margin: 0;
+        }
+
+        .encabezado {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          border-bottom: 3px solid #1565B8;
+          padding-bottom: 15px;
+          margin-bottom: 24px;
+        }
+
+        .marca {
+          display: flex;
+          align-items: center;
+          gap: 15px;
+        }
+
+        .marca img {
+          max-width: 115px;
+          max-height: 85px;
+          object-fit: contain;
+        }
+
+        .marca h1 {
+          color: #1565B8;
+          font-size: 23px;
+          margin: 0 0 5px;
+        }
+
+        .marca p {
+          margin: 0;
+          color: #666;
+          font-size: 11px;
+        }
+
+        .numero {
+          text-align: right;
+        }
+
+        .numero h2 {
+          margin: 0 0 8px;
+          font-size: 19px;
+          color: #1565B8;
+        }
+
+        .numero p {
+          margin: 4px 0;
+        }
+
+        .titulo {
+          text-align: center;
+          font-size: 19px;
+          margin: 28px 0 22px;
+          letter-spacing: 1px;
+        }
+
+        .datos {
+          border: 1px solid #ccc;
+          padding: 14px;
+          border-radius: 5px;
+          margin-bottom: 22px;
+        }
+
+        .datos p {
+          margin: 6px 0;
+        }
+
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          margin-top: 12px;
+        }
+
+        th {
+          background: #1565B8;
+          color: white;
+          padding: 11px 8px;
+          text-align: left;
+        }
+
+        td {
+          border: 1px solid #ccc;
+          padding: 11px 8px;
+        }
+
+        tbody tr:nth-child(even) {
+          background: #f4f7fa;
+        }
+
+        .centrado {
+          text-align: center;
+        }
+
+        .observaciones {
+          margin-top: 25px;
+          border: 1px solid #ccc;
+          padding: 13px;
+          min-height: 65px;
+        }
+
+        .firmas {
+          display: flex;
+          justify-content: space-between;
+          gap: 40px;
+          margin-top: 75px;
+        }
+
+        .firma {
+          width: 45%;
+          border-top: 1px solid #555;
+          text-align: center;
+          padding-top: 8px;
+        }
+
+        .pie {
+          margin-top: 45px;
+          padding-top: 10px;
+          border-top: 1px solid #ccc;
+          color: #777;
+          font-size: 10px;
+          text-align: center;
+        }
+
+               @media print {
+          body {
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+
+          .acciones-impresion {
+            display: none !important;
+          }
+        }
+      </style>
+    </head>
+
+       <body>
+
+      <div class="acciones-impresion">
+        <button onclick="window.print()">
+          🖨️ IMPRIMIR / GUARDAR PDF
+        </button>
+      </div>
+
+      <div class="encabezado">
+        <div class="marca">
+          <img src="${logo}" alt="Logo Distribuidora SGV">
+
+          <div>
+            <h1>Distribuidora SGV</h1>
+            <p>ORDEN DE COMPRA A PROVEEDORES</p>
+          </div>
+        </div>
+
+        <div class="numero">
+          <h2>ORDEN N.º ${escapar(o.numero_orden)}</h2>
+          <p><strong>Fecha:</strong> ${escapar(fecha)}</p>
+        </div>
+      </div>
+
+      <h2 class="titulo">ORDEN DE COMPRA</h2>
+
+      <div class="datos">
+        <p><strong>Proveedor:</strong> ${escapar(o.proveedor || '')}</p>
+        <p><strong>Número de orden:</strong> ${escapar(o.numero_orden)}</p>
+        <p><strong>Fecha de emisión:</strong> ${escapar(fecha)}</p>
+      </div>
+
+      <h3>Detalle de artículos solicitados</h3>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width:20%">Código proveedor</th>
+            <th>Descripción</th>
+            <th style="width:15%">Cantidad</th>
+            <th style="width:15%">Unidad</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${filas}
+        </tbody>
+      </table>
+
+      <div class="observaciones">
+        <strong>Observaciones:</strong>
+        <p>${escapar(o.observaciones || 'Sin observaciones.')}</p>
+      </div>
+
+      <div class="firmas">
+        <div class="firma">
+          Firma y aclaración del proveedor
+        </div>
+
+        <div class="firma">
+          Distribuidora SGV
+        </div>
+      </div>
+
+      <div class="pie">
+        Distribuidora SGV · Orden de compra N.º ${escapar(o.numero_orden)}
+      </div>
+
+    </body>
+    </html>
+  `;
+
+  ventana.onload = () => {
+    ventana.focus();
+    ventana.print();
+  };
+
+  ventana.document.open();
+  ventana.document.write(html);
+  ventana.document.close();
+}
+  function renderNuevaOrden() {
+    const proveedorSeleccionado = proveedores.find(
+      p => String(p.id) === String(formProveedorId)
+    );
+
+    return `
+      <div class="barra">
+        <h3>Nueva orden de compra</h3>
+        <button class="btn-secundario" id="compras-cancelar-nueva">
+          VOLVER
+        </button>
+      </div>
+
+      <div id="compras-mensaje"></div>
+
+      <div class="form-grid">
+        <div>
+          <label>Proveedor</label>
+          <select id="compras-nuevo-proveedor">
+            <option value="">Seleccionar proveedor</option>
+            ${proveedores.map(p => `
+              <option value="${p.id}"
+                ${String(formProveedorId) === String(p.id) ? 'selected' : ''}>
+                ${escapar(p.nombre)}
+              </option>
+            `).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label>Fecha de orden</label>
+          <input
+            type="date"
+            id="compras-nueva-fecha"
+            value="${escapar(formFecha)}">
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label>Observaciones</label>
+        <textarea id="compras-nuevas-observaciones"
+          rows="2">${escapar(formObservaciones)}</textarea>
+      </div>
+
+      <hr style="margin:20px 0">
+
+      <h4>Agregar renglón</h4>
+
+      ${proveedorSeleccionado ? `
+        <div class="form-grid">
+          <div>
+            <label>Artículo / equivalencia</label>
+            <select id="compras-nueva-equivalencia">
+              <option value="">Seleccionar artículo</option>
+              ${equivalencias.map(e => `
+                <option value="${e.id}">
+                  ${escapar(e.codigo_proveedor || '')}
+                  ${e.codigo_proveedor ? ' - ' : ''}
+                  ${escapar(e.descripcion_proveedor)}
+                </option>
+              `).join('')}
+            </select>
+          </div>
+
+          <div>
+            <label>Cantidad solicitada</label>
+            <input
+              type="number"
+              id="compras-nueva-cantidad"
+              min="0.01"
+              step="any"
+              value="1">
+          </div>
+
+          <div>
+            <label>Unidad de medida</label>
+            <input
+              type="text"
+              id="compras-nueva-unidad"
+              value="UNIDAD">
+          </div>
+        </div>
+
+        <button class="btn-secundario" id="compras-agregar-item"
+          style="margin-top:12px">
+          Agregar renglón
+        </button>
+      ` : `
+        <p class="vacio">
+          Seleccioná un proveedor para consultar sus equivalencias.
+        </p>
+      `}
+
+      <hr style="margin:20px 0">
+
+      <h4>Artículos de la orden</h4>
+
+      ${itemsNuevaOrden.length ? `
+        <div style="overflow-x:auto">
+          <table class="tabla">
+            <thead>
+              <tr>
+                <th>Artículo</th>
+                <th>Cantidad</th>
+                <th>Unidad</th>
+                <th>Acción</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsNuevaOrden.map((item, index) => `
+                <tr>
+                  <td>${escapar(item.descripcion)}</td>
+                  <td>${item.cantidad}</td>
+                  <td>${escapar(item.unidad)}</td>
+                  <td>
+                    <button class="btn-secundario"
+                      data-compras-quitar-item="${index}">
+                      Quitar
+                    </button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : `
+        <p class="vacio">Todavía no agregaste artículos.</p>
+      `}
+
+      <div style="margin-top:20px">
+        <button class="btn-principal" id="compras-guardar-orden"
+          ${!itemsNuevaOrden.length ? 'disabled' : ''}>
+          Guardar orden como borrador
+        </button>
+      </div>
+    `;
+  }
+async function cargarLibreriaExcel() {
+  if (window.XLSX) return;
+
+  if (window.__sgvXlsxPromise) {
+    return window.__sgvXlsxPromise;
+  }
+
+  window.__sgvXlsxPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+
+    script.src =
+      'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+
+    script.onload = () => {
+      if (window.XLSX) {
+        resolve();
+      } else {
+        reject(new Error('No se pudo inicializar el lector de Excel.'));
+      }
+    };
+
+    script.onerror = () => {
+      window.__sgvXlsxPromise = null;
+      reject(new Error('No se pudo cargar la librería para leer Excel.'));
+    };
+
+    document.head.appendChild(script);
+  });
+
+  return window.__sgvXlsxPromise;
+}
+
+async function procesarExcelRecepcion(archivo) {
+  await cargarLibreriaExcel();
+
+  const buffer = await archivo.arrayBuffer();
+
+  const libro = XLSX.read(buffer, {
+    type: 'array',
+    cellText: true,
+    cellDates: false
+  });
+
+  if (!libro.SheetNames.length) {
+    throw new Error('El archivo no contiene hojas.');
+  }
+
+  const hoja = libro.Sheets[libro.SheetNames[0]];
+
+  const matriz = XLSX.utils.sheet_to_json(hoja, {
+    header: 1,
+    defval: '',
+    raw: false
+  });
+
+  let filaEncabezados = -1;
+
+  for (let i = 0; i < Math.min(matriz.length, 30); i++) {
+    const cantidadSeries = matriz[i].filter(valor =>
+      /^serie\d+(?:_\d+)?$/i.test(String(valor).trim())
+    ).length;
+
+    if (cantidadSeries >= 2) {
+      filaEncabezados = i;
+      break;
+    }
+  }
+
+  if (filaEncabezados < 0) {
+    throw new Error(
+      `No se encontraron encabezados de series en ${archivo.name}.`
+    );
+  }
+
+  const encabezados = matriz[filaEncabezados].map((valor, index) => {
+    const nombre = String(valor ?? '').trim();
+    return nombre || `columna_${index + 1}`;
+  });
+
+  const filas = matriz.slice(filaEncabezados + 1)
+    .filter(fila => fila.some(valor =>
+      String(valor ?? '').trim() !== ''
+    ))
+    .map(fila => {
+      const registro = {};
+
+      encabezados.forEach((nombre, index) => {
+        registro[nombre] = String(fila[index] ?? '').trim();
+      });
+
+      return registro;
+    });
+
+  if (!filas.length) {
+    throw new Error(
+      `El archivo ${archivo.name} no contiene unidades debajo de los encabezados.`
+    );
+  }
+
+  // Se devuelve el contenido leído, sin subir ni guardar el archivo.
+   return {
+    nombre: archivo.name,
+    columnas: encabezados,
+    filas
+  };
+}
+
+function cargarScriptExterno(src) {
+  window.__sgvScriptsPromise = window.__sgvScriptsPromise || {};
+
+  if (window.__sgvScriptsPromise[src]) {
+    return window.__sgvScriptsPromise[src];
+  }
+
+  window.__sgvScriptsPromise[src] = new Promise((resolve, reject) => {
+    const existente = Array.from(document.scripts).find(
+      script => script.src === src
+    );
+
+    if (existente) {
+      if (existente.dataset.cargado === 'true') {
+        resolve();
+        return;
+      }
+
+      existente.addEventListener('load', () => {
+        existente.dataset.cargado = 'true';
+        resolve();
+      }, { once: true });
+
+      existente.addEventListener('error', () => {
+        delete window.__sgvScriptsPromise[src];
+        reject(new Error('No se pudo cargar una librería de lectura.'));
+      }, { once: true });
+
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = src;
+
+    script.onload = () => {
+      script.dataset.cargado = 'true';
+      resolve();
+    };
+
+    script.onerror = () => {
+      delete window.__sgvScriptsPromise[src];
+      reject(new Error('No se pudo cargar una librería de lectura.'));
+    };
+
+    document.head.appendChild(script);
+  });
+
+  return window.__sgvScriptsPromise[src];
+}
+
+
+async function prepararDocumentoPresupuesto(archivo) {
+  if (!archivo) {
+    throw new Error('Seleccioná un documento.');
+  }
+
+  if (archivo.size > 20 * 1024 * 1024) {
+    throw new Error('El archivo supera el límite de 20 MB.');
+  }
+
+  const extension = archivo.name.split('.').pop().toLowerCase();
+
+  const esPDF =
+    archivo.type === 'application/pdf' ||
+    extension === 'pdf';
+
+  const esImagen =
+    archivo.type.startsWith('image/') ||
+    ['jpg', 'jpeg', 'png'].includes(extension);
+
+  if (!esPDF && !esImagen) {
+    throw new Error('Seleccioná un PDF, JPG, JPEG o PNG.');
+  }
+
+  // PDF: optimización sin convertir las páginas en imágenes.
+  if (esPDF) {
+    await cargarScriptExterno(
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js'
+    );
+
+    if (!window.PDFLib) {
+      throw new Error('No se pudo inicializar el optimizador de PDF.');
+    }
+
+    const documento = await window.PDFLib.PDFDocument.load(
+      await archivo.arrayBuffer()
+    );
+
+    const bytesOptimizados = await documento.save({
+      useObjectStreams: true
+    });
+
+    // Si la conversión aumenta el tamaño, conservamos los bytes originales.
+    const bytesFinales =
+      bytesOptimizados.length < archivo.size
+        ? bytesOptimizados
+        : await archivo.arrayBuffer();
+
+    const resultado = new File(
+      [bytesFinales],
+      archivo.name.replace(/\.pdf$/i, '') + '.pdf',
+      { type: 'application/pdf' }
+    );
+
+    if (resultado.size > 10 * 1024 * 1024) {
+      throw new Error(
+        'El PDF supera los 10 MB permitidos por el almacenamiento, incluso después de optimizarlo.'
+      );
+    }
+
+    return {
+      archivo: resultado,
+      nombre: resultado.name,
+      tipo: 'application/pdf',
+      pesoOriginal: archivo.size,
+      pesoFinal: resultado.size,
+      optimizado: bytesOptimizados.length < archivo.size
+    };
+  }
+
+  // Imagen: reducir dimensiones y convertir a JPEG.
+  const imagen = new Image();
+  const urlTemporal = URL.createObjectURL(archivo);
+
+  try {
+    await new Promise((resolve, reject) => {
+      imagen.onload = resolve;
+      imagen.onerror = () => reject(
+        new Error('No se pudo abrir la imagen del presupuesto.')
+      );
+
+      imagen.src = urlTemporal;
+    });
+
+    const escala = Math.min(
+      1,
+      1800 / Math.max(imagen.width, imagen.height)
+    );
+
+    const canvas = document.createElement('canvas');
+
+    canvas.width = Math.max(1, Math.round(imagen.width * escala));
+    canvas.height = Math.max(1, Math.round(imagen.height * escala));
+
+    const contexto = canvas.getContext('2d');
+
+    if (!contexto) {
+      throw new Error('No se pudo preparar la imagen.');
+    }
+
+    // Fondo blanco para conservar correctamente imágenes PNG.
+    contexto.fillStyle = '#FFFFFF';
+    contexto.fillRect(0, 0, canvas.width, canvas.height);
+
+    contexto.drawImage(
+      imagen,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+
+    const blob = await new Promise(resolve => {
+      canvas.toBlob(resolve, 'image/jpeg', 0.78);
+    });
+
+    if (!blob) {
+      throw new Error('No se pudo comprimir la imagen.');
+    }
+
+    if (blob.size > 10 * 1024 * 1024) {
+      throw new Error(
+        'La imagen supera los 10 MB permitidos por el almacenamiento.'
+      );
+    }
+
+    const nombreBase = archivo.name.replace(/\.[^.]+$/, '');
+
+   // Si el JPG pesa más que el original, conservamos el original.
+if (blob.size >= archivo.size) {
+  return {
+    archivo,
+    nombre: archivo.name,
+    tipo: archivo.type || 'image/jpeg',
+    pesoOriginal: archivo.size,
+    pesoFinal: archivo.size,
+    optimizado: false
+  };
+}
+
+const resultado = new File(
+  [blob],
+  nombreBase + '.jpg',
+  { type: 'image/jpeg' }
+);
+
+return {
+  archivo: resultado,
+  nombre: resultado.name,
+  tipo: 'image/jpeg',
+  pesoOriginal: archivo.size,
+  pesoFinal: resultado.size,
+  optimizado: true
+};
+
+  } finally {
+    URL.revokeObjectURL(urlTemporal);
+  }
+}
+window.cargarScriptExterno = cargarScriptExterno;
+window.prepararDocumentoPresupuesto = prepararDocumentoPresupuesto;
+async function cargarLectorRemitos() {
+  await cargarScriptExterno(
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'
+  );
+
+  await cargarScriptExterno(
+    'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'
+  );
+
+  if (!window.pdfjsLib || !window.Tesseract) {
+    throw new Error('No se pudieron inicializar los lectores de documentos.');
+  }
+
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
+async function reconocerTextoImagen(canvas) {
+  const worker = await window.Tesseract.createWorker('spa');
+
+  try {
+    const resultado = await worker.recognize(canvas);
+    return resultado.data.text || '';
+  } finally {
+    await worker.terminate();
+  }
+}
+
+async function leerRemitoPDF(archivo) {
+  const buffer = await archivo.arrayBuffer();
+
+  const pdf = await window.pdfjsLib.getDocument({
+    data: new Uint8Array(buffer)
+  }).promise;
+
+  let textoCompleto = '';
+
+  for (let paginaNumero = 1; paginaNumero <= pdf.numPages; paginaNumero++) {
+    const pagina = await pdf.getPage(paginaNumero);
+
+    const contenido = await pagina.getTextContent();
+
+    const textoPagina = contenido.items
+      .map(item => item.str || '')
+      .join(' ')
+      .trim();
+
+    if (textoPagina.length > 30) {
+      textoCompleto += `\n\nPÁGINA ${paginaNumero}\n${textoPagina}`;
+      continue;
+    }
+
+    // Si el PDF es escaneado, convertir la página en imagen y aplicar OCR.
+    const viewport = pagina.getViewport({ scale: 1.5 });
+    const canvas = document.createElement('canvas');
+    const contexto = canvas.getContext('2d');
+
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+
+    await pagina.render({
+      canvasContext: contexto,
+      viewport
+    }).promise;
+
+    const textoOCR = await reconocerTextoImagen(canvas);
+
+    textoCompleto += `\n\nPÁGINA ${paginaNumero}\n${textoOCR}`;
+
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  return textoCompleto.trim();
+}
+
+function convertirNumeroPresupuesto(valor) {
+  if (!valor) return null;
+
+  let texto = String(valor).trim().replace(/\s/g, '');
+
+  // Formato argentino: 1.234,56
+  if (texto.includes(',') && texto.includes('.')) {
+    texto = texto.replace(/\./g, '').replace(',', '.');
+  } else if (texto.includes(',')) {
+    texto = texto.replace(',', '.');
+  }
+
+  const numero = Number(texto);
+  return Number.isFinite(numero) ? numero : null;
+}
+
+function interpretarPresupuesto(textoOriginal) {
+  const texto = String(textoOriginal || '');
+
+  if (!texto.trim()) {
+    throw new Error('El documento no contiene texto reconocible.');
+  }
+
+  const numero = texto.match(
+    /PRESUPUESTO\s*(?:N[°º.]?\s*)?([A-Z0-9-]+)/i
+  );
+
+  const fecha = texto.match(
+    /FECHA\s*:\s*(\d{2})\/(\d{2})\/(\d{4})/i
+  );
+
+const total = texto.match(
+  /([\d.,]+)\s+TOTAL\s*\$?\s*:?\s*\d*\s*UNIDADES/i
+);
+console.log('PATRÓN NUEVO EJECUTADO:', total?.[1]);
+
+  const articulos = [];
+
+  // Busca renglones con cantidad, descripción,
+  // precio unitario e importe.
+  const expresion = /(?:^|\s)(\d{1,4}[.,]\d{3})\s+(.+?)\s+(\d+(?:[.,]\d{2,4}))\s+(\d+(?:[.,]\d{2}))(?=\s|$)/g;
+
+  let coincidencia;
+
+  while ((coincidencia = expresion.exec(texto)) !== null) {
+    const cantidad = convertirNumeroPresupuesto(coincidencia[1]);
+    const precio = convertirNumeroPresupuesto(coincidencia[3]);
+    const importe = convertirNumeroPresupuesto(coincidencia[4]);
+
+    const descripcion = coincidencia[2]
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (
+      !descripcion ||
+      cantidad === null ||
+      precio === null ||
+      importe === null
+    ) {
+      continue;
+    }
+
+    articulos.push({
+      codigo_proveedor: '',
+      descripcion_proveedor: descripcion,
+      cantidad: String(cantidad),
+      unidad_medida: 'UNIDAD',
+      precio_unitario: String(precio),
+      importe: String(importe)
+    });
+  }
+
+  return {
+    proveedor: '',
+    proveedorCoincide: false,
+    numero: numero ? numero[1] : '',
+    fecha: fecha
+      ? `${fecha[3]}-${fecha[2]}-${fecha[1]}`
+      : '',
+    importe: total
+      ? convertirNumeroPresupuesto(total[1])
+      : null,
+    articulos
+  };
+}
+
+
+async function procesarArchivoRemito(archivo) {
+  const tipo = archivo.type;
+  const extension = archivo.name.split('.').pop().toLowerCase();
+
+  const esPDF = tipo === 'application/pdf' || extension === 'pdf';
+
+  const esImagen =
+    tipo.startsWith('image/') ||
+    ['jpg', 'jpeg', 'png'].includes(extension);
+
+  if (!esPDF && !esImagen) {
+    throw new Error('Seleccioná un PDF, JPG, JPEG o PNG.');
+  }
+
+  if (archivo.size > 20 * 1024 * 1024) {
+    throw new Error('El archivo supera el límite de 20 MB.');
+  }
+
+  await cargarLectorRemitos();
+
+  if (esPDF) {
+    return await leerRemitoPDF(archivo);
+  }
+
+  const imagen = new Image();
+
+  const urlTemporal = URL.createObjectURL(archivo);
+
+  try {
+    await new Promise((resolve, reject) => {
+      imagen.onload = resolve;
+      imagen.onerror = () => reject(
+        new Error('No se pudo abrir la imagen del remito.')
+      );
+
+      imagen.src = urlTemporal;
+    });
+
+    const canvas = document.createElement('canvas');
+    const escala = Math.min(1, 2200 / Math.max(imagen.width, imagen.height));
+
+    canvas.width = Math.round(imagen.width * escala);
+    canvas.height = Math.round(imagen.height * escala);
+
+    const contexto = canvas.getContext('2d');
+    contexto.drawImage(imagen, 0, 0, canvas.width, canvas.height);
+
+    const texto = await reconocerTextoImagen(canvas);
+
+    canvas.width = 0;
+    canvas.height = 0;
+
+    return texto;
+  } finally {
+    URL.revokeObjectURL(urlTemporal);
+  }
+}
+  function conectarEventos() {
+
+  // Ver el documento original del presupuesto
+  c.querySelectorAll('[data-presupuesto-ver]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.presupuestoVer);
+      const presupuesto = presupuestos.find(p => Number(p.id) === id);
+
+      if (!presupuesto) return;
+
+      const ventana = window.open('about:blank', '_blank');
+
+      try {
+        const { data, error } = await sb.storage
+          .from('presupuestos-proveedores')
+          .createSignedUrl(presupuesto.archivo_path, 300);
+
+        if (error) throw error;
+
+        if (ventana) {
+          ventana.location.href = data.signedUrl;
+        } else {
+          window.location.href = data.signedUrl;
+        }
+      } catch (error) {
+        if (ventana) ventana.close();
+
+        const zona = c.querySelector('#compras-mensaje');
+        if (zona) {
+          zona.innerHTML = `
+            <p style="color:#b42318">
+              No se pudo abrir el documento: ${escapar(error.message)}
+            </p>
+          `;
+        }
+      }
+    });
+  });
+
+  // Confirmar presupuesto y generar la deuda del proveedor
+  c.querySelectorAll('[data-presupuesto-confirmar]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.presupuestoConfirmar);
+      const presupuesto = presupuestos.find(p => Number(p.id) === id);
+
+      if (!presupuesto || presupuesto.estado !== 'borrador') return;
+
+      const confirmar = window.confirm(
+        `¿Confirmás el presupuesto ${presupuesto.numero}?\n\n` +
+        `Proveedor: ${presupuesto.proveedores?.nombre || 'Sin nombre'}\n` +
+        `Importe: ${presupuesto.importe}\n\n` +
+        `Se generará un movimiento DEBE en la cuenta corriente de este proveedor.`
+      );
+
+      if (!confirmar) return;
+
+      btn.disabled = true;
+
+      try {
+        const { data, error } = await sb.rpc(
+          'confirmar_compras_presupuesto',
+          {
+            p_presupuesto_id: id
+          }
+        );
+
+        if (error) throw error;
+
+        await cargarPresupuestos();
+render();
+
+const zona = c.querySelector('#compras-mensaje');
+        if (zona) {
+          zona.innerHTML = `
+            <p style="color:#067647">
+              Presupuesto confirmado correctamente. 
+              Movimiento de cuenta corriente: ${escapar(data)}.
+            </p>
+          `;
+        }
+      } catch (error) {
+        btn.disabled = false;
+
+        const zona = c.querySelector('#compras-mensaje');
+        if (zona) {
+          zona.innerHTML = `
+            <p style="color:#b42318">
+              No se pudo confirmar el presupuesto:
+              ${escapar(error.message)}
+            </p>
+          `;
+        }
+      }
+    });
+  });
+
+
+    // PROVEEDOR DE RECEPCIÓN DIRECTA
+    const proveedorDirecto = c.querySelector(
+      '#compras-directa-proveedor'
+    );
+
+    if (proveedorDirecto) {
+      proveedorDirecto.onchange = async () => {
+        proveedorRecepcionDirecta = proveedorDirecto.value;
+        equivalencias = [];
+        itemsRecepcionDirecta = [];
+
+        try {
+          await cargarEquivalencias(proveedorRecepcionDirecta);
+          render();
+        } catch (error) {
+          mostrarError(
+            error.message || 'No se pudieron cargar las equivalencias.'
+          );
+        }
+      };
+    }
+    // LEER REMITO PDF O IMAGEN SIN GUARDAR EL ARCHIVO
+    const archivoRemito = c.querySelector(
+      '#compras-directa-archivo-remito'
+    );
+
+    if (archivoRemito) {
+      archivoRemito.onchange = async () => {
+        const archivo = archivoRemito.files?.[0];
+
+        if (!archivo) return;
+
+        procesandoRemito = true;
+        nombreArchivoRemito = archivo.name;
+        textoRemitoReconocido = '';
+
+        render();
+
+        try {
+          const texto = await procesarArchivoRemito(archivo);
+
+          if (!texto.trim()) {
+            throw new Error(
+              'No se pudo reconocer texto en el documento. Probá con una imagen más nítida.'
+            );
+          }
+
+         textoRemitoReconocido = texto;
+procesandoRemito = false;
+
+// Detectar proveedor, número y fecha sin aplicarlos todavía.
+datosRemitoPendientes = obtenerDatosRemito();
+
+render();
+
+        } catch (error) {
+          nombreArchivoRemito = '';
+          textoRemitoReconocido = '';
+          procesandoRemito = false;
+
+          render();
+
+          mostrarError(
+            error.message || 'No se pudo leer el remito.'
+          );
+        }
+      };
+    }
+
+    // CONFIRMAR DATOS DETECTADOS DEL REMITO
+const confirmarDatosRemito = c.querySelector(
+  '#compras-confirmar-datos-remito'
+);
+
+if (confirmarDatosRemito) {
+  confirmarDatosRemito.onclick = async () => {
+    const datos = datosRemitoPendientes;
+
+    if (!datos) return;
+
+    const proveedorDetectado = proveedores.find(
+      p => normalizarTextoRemito(p.nombre) ===
+           normalizarTextoRemito(datos.proveedor)
+    );
+
+    const cambiaProveedor =
+      proveedorDetectado &&
+      String(proveedorDetectado.id) !==
+      String(proveedorRecepcionDirecta);
+
+    if (cambiaProveedor && itemsRecepcionDirecta.length) {
+      mostrarError(
+        'El proveedor detectado es diferente al seleccionado. ' +
+        'Revisá el proveedor antes de confirmar para no perder los artículos cargados.'
+      );
+      return;
+    }
+
+    confirmarDatosRemito.disabled = true;
+    confirmarDatosRemito.textContent = 'Aplicando datos...';
+
+    try {
+      if (datos.numero) {
+        numeroRemitoDirecto = datos.numero;
+      }
+
+      if (datos.fecha) {
+        fechaRemitoDirecto = datos.fecha;
+      }
+
+      if (proveedorDetectado) {
+        proveedorRecepcionDirecta = String(proveedorDetectado.id);
+
+        if (cambiaProveedor) {
+          await cargarEquivalencias(proveedorRecepcionDirecta);
+        }
+      }
+
+      datosRemitoPendientes = null;
+
+      render();
+
+    } catch (error) {
+      confirmarDatosRemito.disabled = false;
+      confirmarDatosRemito.textContent = 'Confirmar datos del remito';
+
+      mostrarError(
+        error.message || 'No se pudieron aplicar los datos del remito.'
+      );
+    }
+  };
+}
+
+// DESCARTAR DATOS DETECTADOS
+const descartarDatosRemito = c.querySelector(
+  '#compras-descartar-datos-remito'
+);
+
+if (descartarDatosRemito) {
+  descartarDatosRemito.onclick = () => {
+    datosRemitoPendientes = null;
+    render();
+  };
+}
+    const quitarRemito = c.querySelector(
+      '#compras-directa-quitar-remito'
+    );
+
+   if (quitarRemito) {
+  quitarRemito.onclick = () => {
+    nombreArchivoRemito = '';
+    textoRemitoReconocido = '';
+    procesandoRemito = false;
+    datosRemitoPendientes = null;
+    render();
+  };
+}
+    // DATOS DEL REMITO
+    const remitoDirecto = c.querySelector('#compras-directa-remito');
+    if (remitoDirecto) {
+      remitoDirecto.oninput = () => {
+        numeroRemitoDirecto = remitoDirecto.value;
+      };
+    }
+
+    const fechaRemito = c.querySelector('#compras-directa-fecha');
+    if (fechaRemito) {
+      fechaRemito.onchange = () => {
+        fechaRemitoDirecto = fechaRemito.value;
+      };
+    }
+
+    const documentacion = c.querySelector(
+      '#compras-directa-documentacion'
+    );
+    if (documentacion) {
+      documentacion.onchange = () => {
+        documentacionRecepcionDirecta = documentacion.value;
+      };
+    }
+
+    const observacionesDirectas = c.querySelector(
+      '#compras-directa-observaciones'
+    );
+    if (observacionesDirectas) {
+      observacionesDirectas.oninput = () => {
+        observacionesRecepcionDirecta = observacionesDirectas.value;
+      };
+    }
+
+ 
+
+    // AGREGAR ARTÍCULO MANUALMENTE
+    const agregarDirecto = c.querySelector(
+      '#compras-directa-agregar-articulo'
+    );
+
+    if (agregarDirecto) {
+      agregarDirecto.onclick = () => {
+        const equivalenciaId = c.querySelector(
+          '#compras-directa-equivalencia'
+        )?.value;
+
+        const cantidad = Number(
+          c.querySelector('#compras-directa-cantidad')?.value
+        );
+
+        const unidad = c.querySelector(
+          '#compras-directa-unidad'
+        )?.value.trim() || 'UNIDAD';
+
+        const equivalencia = equivalencias.find(
+          e => String(e.id) === String(equivalenciaId)
+        );
+
+        if (!equivalencia) {
+          mostrarError('Seleccioná un artículo válido.');
+          return;
+        }
+
+        if (!Number.isInteger(cantidad) || cantidad <= 0) {
+          mostrarError('Ingresá una cantidad entera mayor a cero.');
+          return;
+        }
+
+        if (itemsRecepcionDirecta.some(
+          item => String(item.equivalencia_id) === String(equivalencia.id)
+        )) {
+          mostrarError(
+            'Ese artículo ya está agregado. Modificá la cantidad en el renglón existente.'
+          );
+          return;
+        }
+
+      itemsRecepcionDirecta.push({
+  equivalencia_id: equivalencia.id,
+  descripcion: equivalencia.descripcion_proveedor,
+  codigo_proveedor: equivalencia.codigo_proveedor || '',
+  cantidad,
+  unidad,
+
+  // Composición física obtenida de la equivalencia
+  componentes: (equivalencia.componentes || []).map(comp => ({
+    producto_id: Number(comp.producto_id),
+    producto: comp.producto,
+    cantidad_por_articulo: Number(comp.cantidad_por_articulo),
+    lleva_serie: comp.lleva_serie === true
+  })),
+
+  // Cada artículo tendrá sus propios archivos e identificaciones
+  archivosExcel: [],
+  identificaciones: {}
+});
+
+        render();
+      };
+    }
+
+    // QUITAR ARTÍCULO
+    c.querySelectorAll('[data-compras-directa-quitar]').forEach(btn => {
+      btn.onclick = () => {
+        itemsRecepcionDirecta.splice(
+          Number(btn.dataset.comprasDirectaQuitar), 1
+        );
+        render();
+      };
+    });
+
+    const botonNueva = c.querySelector('#compras-nueva-orden');
+    // ABRIR RECEPCIÓN DIRECTA
+const nuevaRecepcionDirecta = c.querySelector(
+  '#compras-nueva-recepcion-directa'
+);
+
+if (nuevaRecepcionDirecta) {
+  nuevaRecepcionDirecta.onclick = () => {
+    vistaRecepciones = 'directa';
+        proveedorRecepcionDirecta = '';
+    numeroRemitoDirecto = '';
+    fechaRemitoDirecto = new Date().toLocaleDateString('en-CA');
+    observacionesRecepcionDirecta = '';
+       documentacionRecepcionDirecta = 'pendiente';
+
+    nombreArchivoRemito = '';
+    textoRemitoReconocido = '';
+    procesandoRemito = false;
+    datosRemitoPendientes = null;
+
+    itemsRecepcionDirecta = [];
+    equivalencias = [];
+
+    excelRecepcionNombre = '';
+    excelRecepcionColumnas = [];
+    excelRecepcionFilas = [];
+
+    columnasExcelRecepcion = {
+      exterior: '',
+      mg22: '',
+      mg33: ''
+    };
+
+    render();
+  };
+}
+
+// IMPORTAR VARIOS EXCEL POR ARTÍCULO
+c.querySelectorAll('[data-compras-excel-item]').forEach(input => {
+  input.onchange = async () => {
+    const itemIndex = Number(input.dataset.comprasExcelItem);
+    const item = itemsRecepcionDirecta[itemIndex];
+
+    if (!item) return;
+
+    const archivos = Array.from(input.files || []);
+
+    if (!archivos.length) return;
+
+    input.disabled = true;
+
+    try {
+      for (const archivo of archivos) {
+        const resultado = await procesarExcelRecepcion(archivo);
+
+        item.archivosExcel = item.archivosExcel || [];
+        item.archivosExcel.push(resultado);
+      }
+
+      render();
+
+    } catch (error) {
+      mostrarError(
+        error.message || 'No se pudieron importar los archivos Excel.'
+      );
+
+      input.disabled = false;
+    }
+  };
+});
+// ASIGNAR COLUMNAS DE IDENTIFICACIÓN DE CADA EXCEL
+c.querySelectorAll('[data-compras-columna-tipo]').forEach(select => {
+  select.onchange = () => {
+    const itemIndex = Number(select.dataset.comprasColumnaItem);
+    const archivoIndex = Number(select.dataset.comprasExcelArchivo);
+    const tipo = select.dataset.comprasColumnaTipo;
+
+    const item = itemsRecepcionDirecta[itemIndex];
+    const archivo = item?.archivosExcel?.[archivoIndex];
+
+    if (!archivo) return;
+
+    archivo.columnasAsignadas = archivo.columnasAsignadas || {
+  exterior: '',
+  serie1: '',
+  serie2: ''
+};
+
+    archivo.columnasAsignadas[tipo] = select.value;
+
+    render();
+  };
+});
+// ASIGNAR TIPO DE CADA SERIE
+c.querySelectorAll('[data-compras-serie-tipo]').forEach(select => {
+  select.onchange = () => {
+    const itemIndex = Number(select.dataset.comprasColumnaItem);
+    const archivoIndex = Number(select.dataset.comprasExcelArchivo);
+    const tipo = select.dataset.comprasSerieTipo;
+
+    const item = itemsRecepcionDirecta[itemIndex];
+    const archivo = item?.archivosExcel?.[archivoIndex];
+
+    if (!archivo) return;
+
+    archivo.tiposSeries = archivo.tiposSeries || {
+      serie1: '',
+      serie2: ''
+    };
+
+    archivo.tiposSeries[tipo] =
+  select.value === 'otro' ? '__OTRO__' : select.value;
+
+    render();
+  };
+});
+// GUARDAR PREFIJO PERSONALIZADO
+c.querySelectorAll('[data-compras-prefijo-personalizado]').forEach(input => {
+  input.oninput = () => {
+    const itemIndex = Number(input.dataset.comprasColumnaItem);
+    const archivoIndex = Number(input.dataset.comprasExcelArchivo);
+    const tipo = input.dataset.comprasPrefijoPersonalizado;
+
+    const item = itemsRecepcionDirecta[itemIndex];
+    const archivo = item?.archivosExcel?.[archivoIndex];
+
+    if (!archivo) return;
+
+    archivo.tiposSeries = archivo.tiposSeries || {};
+    archivo.tiposSeries[tipo] = input.value.trim().toUpperCase();
+  };
+});
+// QUITAR UN EXCEL DE UN ARTÍCULO
+c.querySelectorAll('[data-compras-quitar-excel]').forEach(btn => {
+  btn.onclick = () => {
+    const itemIndex = Number(btn.dataset.comprasQuitarExcel);
+    const archivoIndex = Number(btn.dataset.comprasExcelArchivo);
+
+    const item = itemsRecepcionDirecta[itemIndex];
+
+    if (!item || !item.archivosExcel) return;
+
+    item.archivosExcel.splice(archivoIndex, 1);
+
+    render();
+  };
+});
+
+
+
+// CONFIRMAR E INGRESAR RECEPCIÓN DIRECTA
+const confirmarIngresoDirecto = c.querySelector(
+  '#compras-directa-confirmar-ingreso'
+);
+
+if (confirmarIngresoDirecto) {
+  let ingresoEnCurso = false;
+
+  confirmarIngresoDirecto.onclick = async () => {
+    if (ingresoEnCurso) return;
+
+    const proveedorId = Number(proveedorRecepcionDirecta);
+    const numeroRemito = numeroRemitoDirecto.trim();
+    const fechaRemito = fechaRemitoDirecto;
+
+    if (!proveedorId) {
+      mostrarError('Seleccioná un proveedor.');
+      return;
+    }
+
+    if (!numeroRemito) {
+      mostrarError('Ingresá el número del remito.');
+      return;
+    }
+
+    if (!fechaRemito) {
+      mostrarError('Ingresá la fecha del remito.');
+      return;
+    }
+
+    if (procesandoRemito || datosRemitoPendientes) {
+      mostrarError(
+        'Terminá de revisar el documento del remito antes de ingresar.'
+      );
+      return;
+    }
+
+    if (!itemsRecepcionDirecta.length) {
+      mostrarError('Agregá al menos un artículo.');
+      return;
+    }
+
+    try {
+      const items = itemsRecepcionDirecta.map(item => {
+        const serializados = (item.componentes || [])
+          .filter(comp => comp.lleva_serie);
+
+        if (serializados.length > 1) {
+          throw new Error(
+            `El artículo ${item.descripcion} tiene más de un componente ` +
+            'serializado. Hay que definir cómo importar cada uno por separado.'
+          );
+        }
+
+        const componentes = (item.componentes || []).map(comp => {
+          const productoId = Number(comp.producto_id);
+
+          if (!comp.lleva_serie) {
+            return {
+              producto_id: productoId,
+              unidades: []
+            };
+          }
+
+         const configuracion =
+  obtenerConfiguracionIdentificacion(productoId);
+
+if (!configuracion) {
+  throw new Error(
+    `El producto ${comp.producto} (ID ${productoId}) ` +
+    'todavía no tiene definida su configuración de identificación. ' +
+    'No se realizó ningún ingreso.'
+  );
+}
+
+const campos = [
+  ...(configuracion.exterior ? ['exterior'] : []),
+  ...Array.from(
+    { length: configuracion.cantidadSeries },
+    (_, index) => `serie${index + 1}`
+  )
+];
+
+          const archivos = item.archivosExcel || [];
+
+          if (!archivos.length) {
+            throw new Error(
+              `Faltan los archivos Excel del artículo ${item.descripcion}.`
+            );
+          }
+
+          const unidades = [];
+
+          archivos.forEach(archivo => {
+            const asignadas = archivo.columnasAsignadas || {};
+            const tiposSeries = archivo.tiposSeries || {};
+
+            const columnasFaltantes = campos.filter(
+              campo => !asignadas[campo]
+            );
+
+            if (columnasFaltantes.length) {
+              throw new Error(
+                `Faltan asignar columnas de identificación en ${archivo.nombre}.`
+              );
+            }
+
+            const seriesRequeridas = campos.filter(
+              campo => campo.startsWith('serie')
+            );
+
+         const tiposFaltantes = seriesRequeridas.filter(campo => {
+  const prefijo = String(tiposSeries[campo] || '').trim();
+
+  return !prefijo || prefijo === '__OTRO__';
+});
+
+if (tiposFaltantes.length) {
+  throw new Error(
+    `Falta seleccionar un tipo de serie o escribir el prefijo personalizado en ${archivo.nombre}.`
+  );
+}
+
+            const columnasElegidas = campos.map(
+              campo => asignadas[campo]
+            );
+
+            if (new Set(columnasElegidas).size !== columnasElegidas.length) {
+              throw new Error(
+                `En ${archivo.nombre} hay dos identificaciones asignadas ` +
+                'a la misma columna.'
+              );
+            }
+
+            (archivo.filas || []).forEach(fila => {
+              const valores = {};
+
+              campos.forEach(campo => {
+                valores[campo] = String(
+                  fila[asignadas[campo]] ?? ''
+                ).trim();
+              });
+
+              // Ignorar filas completamente vacías
+              if (!Object.values(valores).some(Boolean)) return;
+
+              if (campos.some(campo => !valores[campo])) {
+                throw new Error(
+                  `Hay una identificación incompleta en ${archivo.nombre}.`
+                );
+              }
+
+   const series = seriesRequeridas.map(campo => {
+  const prefijo = String(
+    tiposSeries[campo] || ''
+  ).trim().toUpperCase();
+
+  const sufijo = String(
+    valores[campo] || ''
+  ).trim().toUpperCase();
+
+  if (!prefijo || prefijo === '__OTRO__' || !sufijo) {
+    return '';
+  }
+
+  // Evitar agregar dos veces el mismo prefijo
+  if (sufijo.startsWith(prefijo + '-')) {
+    return sufijo;
+  }
+
+  return `${prefijo}-${sufijo}`;
+});
+              if (
+                series.some(serie => !serie) ||
+                new Set(series.map(serie => serie.toUpperCase())).size !==
+                  series.length
+              ) {
+                throw new Error(
+                  `Hay series vacías o repetidas en una unidad de ${archivo.nombre}.`
+                );
+              }
+
+              unidades.push({
+                numero_unidad: unidades.length + 1,
+                codigo_exterior: campos.includes('exterior')
+                  ? valores.exterior
+                  : null,
+                series
+              });
+            });
+          });
+
+          const cantidadEsperada =
+            Number(item.cantidad) *
+            Number(comp.cantidad_por_articulo);
+
+          if (unidades.length !== cantidadEsperada) {
+            throw new Error(
+              `${comp.producto}: se esperaban ${cantidadEsperada} ` +
+              `identificaciones y se encontraron ${unidades.length}.`
+            );
+          }
+
+          const identificaciones = unidades.flatMap(unidad => [
+            ...(unidad.codigo_exterior ? [unidad.codigo_exterior] : []),
+            ...unidad.series
+          ]).map(valor => valor.toUpperCase());
+
+          if (new Set(identificaciones).size !== identificaciones.length) {
+            throw new Error(
+              `Hay identificaciones repetidas en ${comp.producto}.`
+            );
+          }
+
+          return {
+            producto_id: productoId,
+            unidades
+          };
+        });
+
+        return {
+          equivalencia_id: Number(item.equivalencia_id),
+          cantidad_recibida: Number(item.cantidad),
+          unidad_medida: item.unidad,
+          componentes
+        };
+      });
+
+      const confirmar = confirm(
+        `¿Confirmás el ingreso del remito ${numeroRemito}?\n\n` +
+        `Artículos: ${itemsRecepcionDirecta.length}\n\n` +
+        'Esta operación ingresará la mercadería a Stock.'
+      );
+
+      if (!confirmar) return;
+
+      ingresoEnCurso = true;
+      confirmarIngresoDirecto.disabled = true;
+      confirmarIngresoDirecto.textContent = 'INGRESANDO A STOCK...';
+
+      const { data, error } = await sb.rpc(
+        'registrar_compras_recepcion_directa',
+        {
+          p_proveedor_id: proveedorId,
+          p_numero_remito: numeroRemito,
+          p_fecha_remito: fechaRemito,
+          p_items: items,
+          p_observaciones:
+            observacionesRecepcionDirecta.trim() || null,
+          p_documentacion_estado: documentacionRecepcionDirecta
+        }
+      );
+
+      if (error) throw error;
+await cargarRecepciones();
+      const zona = c.querySelector('#compras-mensaje');
+
+      if (zona) {
+        zona.innerHTML = `
+          <p style="color:#16803c;font-weight:bold">
+            El remito ${escapar(numeroRemito)} fue ingresado correctamente.
+            La recepción fue procesada.
+          </p>
+          <p>
+            Respuesta del sistema: ${escapar(
+              typeof data === 'string'
+                ? data
+                : JSON.stringify(data)
+            )}
+          </p>
+        `;
+      }
+
+      confirmarIngresoDirecto.textContent = 'REMITO INGRESADO';
+
+    } catch (error) {
+      ingresoEnCurso = false;
+      confirmarIngresoDirecto.disabled = false;
+      confirmarIngresoDirecto.textContent =
+        'ACEPTAR E INGRESAR REMITO';
+
+      mostrarError(
+        error.message || 'No se pudo ingresar el remito.'
+      );
+    }
+  };
+}
+
+// LEER REMITO DE RECEPCIÓN VINCULADA A OC
+const archivoRemitoOrden = c.querySelector(
+  '#compras-orden-archivo-remito'
+);
+
+if (archivoRemitoOrden) {
+  archivoRemitoOrden.onchange = async () => {
+    const archivo = archivoRemitoOrden.files?.[0];
+
+    if (!archivo) return;
+
+    const textoAnterior = textoRemitoReconocido;
+
+    remitoOrden.archivo = archivo.name;
+    remitoOrden.procesando = true;
+    remitoOrden.datosPendientes = null;
+
+    render();
+
+  try {
+  const texto = await procesarArchivoRemito(archivo);
+
+  if (!texto || !texto.trim()) {
+    throw new Error(
+      'El lector no pudo reconocer texto en el remito.'
+    );
+  }
+
+  textoRemitoReconocido = texto;
+
+  console.log('RESULTADO DEL LECTOR:', textoRemitoReconocido);
+
+  const datos = obtenerDatosRemito();
+console.log('DATOS DETECTADOS:', datos);
+
+      if (!datos) {
+        throw new Error(
+          'No se pudieron detectar los datos del remito.'
+        );
+      }
+
+      remitoOrden.datosPendientes = datos;
+      remitoOrden.procesando = false;
+
+      render();
+
+    } catch (error) {
+      remitoOrden.procesando = false;
+      remitoOrden.datosPendientes = null;
+
+      render();
+
+      mostrarError(
+        error.message || 'No se pudo leer el remito.'
+      );
+
+    } finally {
+      textoRemitoReconocido = textoAnterior;
+    }
+  };
+}
+// MODALIDAD DE RECEPCIÓN: CON O SIN REMITO
+const recepcionSinRemito = c.querySelector(
+  '#compras-orden-sin-remito'
+);
+
+if (recepcionSinRemito) {
+  recepcionSinRemito.onchange = () => {
+    if (remitoOrden.procesando) return;
+
+    remitoOrden.sinRemito = recepcionSinRemito.checked;
+
+    if (remitoOrden.sinRemito) {
+      remitoOrden.numero = '';
+      remitoOrden.fecha = '';
+      remitoOrden.archivo = '';
+      remitoOrden.datosPendientes = null;
+    }
+
+    render();
+  };
+}
+// CONFIRMAR DATOS DETECTADOS PARA ESTA OC
+const confirmarDatosRemitoOrden = c.querySelector(
+  '#compras-orden-confirmar-datos-remito'
+);
+
+if (confirmarDatosRemitoOrden) {
+  confirmarDatosRemitoOrden.onclick = () => {
+    const datos = remitoOrden.datosPendientes;
+    const orden = ordenRecepcionSeleccionada;
+
+    if (!datos || !orden) return;
+
+    if (datos.proveedor) {
+      const proveedorDetectado = proveedores.find(
+        p => normalizarTextoRemito(p.nombre) ===
+             normalizarTextoRemito(datos.proveedor)
+      );
+
+      const coincide = proveedorDetectado
+        ? Number(proveedorDetectado.id) === Number(orden.proveedor_id)
+        : normalizarTextoRemito(datos.proveedor) ===
+          normalizarTextoRemito(orden.proveedor);
+
+      if (!coincide) {
+        mostrarError(
+          `El remito indica "${datos.proveedor}", pero la orden corresponde a "${orden.proveedor}". Revisá el documento.`
+        );
+        return;
+      }
+    }
+
+    if (datos.numero) {
+      remitoOrden.numero = datos.numero;
+    }
+
+    if (datos.fecha) {
+      remitoOrden.fecha = datos.fecha;
+    }
+
+    remitoOrden.datosPendientes = null;
+    render();
+  };
+}
+
+// DESCARTAR DETECCIÓN DEL REMITO DE LA OC
+const descartarDatosRemitoOrden = c.querySelector(
+  '#compras-orden-descartar-datos-remito'
+);
+
+if (descartarDatosRemitoOrden) {
+  descartarDatosRemitoOrden.onclick = () => {
+    remitoOrden.datosPendientes = null;
+    render();
+  };
+}
+
+// DATOS MANUALES DEL REMITO DE LA OC
+const numeroRemitoOrden = c.querySelector(
+  '#compras-orden-numero-remito'
+);
+
+if (numeroRemitoOrden) {
+  numeroRemitoOrden.oninput = () => {
+    remitoOrden.numero = numeroRemitoOrden.value;
+  };
+}
+
+const fechaRemitoOrden = c.querySelector(
+  '#compras-orden-fecha-remito'
+);
+
+if (fechaRemitoOrden) {
+  fechaRemitoOrden.onchange = () => {
+    remitoOrden.fecha = fechaRemitoOrden.value;
+  };
+}
+// ABRIR DETALLE DE RECEPCIÓN
+c.querySelectorAll('[data-compras-recepcion-detalle]').forEach(btn => {
+  btn.onclick = () => {
+    ordenRecepcionSeleccionada = ordenes.find(
+      o => String(o.id) === btn.dataset.comprasRecepcionDetalle
+    );
+
+    datosRecepcionOrden = {};
+    remitoOrden = {
+  numero: '',
+  fecha: '',
+  archivo: '',
+  procesando: false,
+  datosPendientes: null
+};
+    vistaRecepciones = 'detalle';
+    render();
+  };
+});
+
+// CANTIDADES RECIBIDAS
+c.querySelectorAll('[data-recepcion-cantidad]').forEach(input => {
+  input.onchange = () => {
+    const itemId = input.dataset.recepcionCantidad;
+
+    datosRecepcionOrden[itemId] =
+      datosRecepcionOrden[itemId] || {};
+
+    const cantidad = Number(input.value);
+
+    datosRecepcionOrden[itemId].cantidad =
+      Number.isInteger(cantidad) && cantidad >= 0
+        ? cantidad
+        : 0;
+
+    render();
+  };
+});
+
+// IDENTIFICACIONES DE LAS UNIDADES
+c.querySelectorAll('[data-recepcion-identificacion]').forEach(input => {
+  input.oninput = () => {
+    const itemId = input.dataset.itemId;
+    const productoId = input.dataset.productoId;
+    const numeroUnidad = input.dataset.unidad;
+    const campo = input.dataset.campo;
+
+    datosRecepcionOrden[itemId] =
+      datosRecepcionOrden[itemId] || {};
+
+    datosRecepcionOrden[itemId].identificaciones =
+      datosRecepcionOrden[itemId].identificaciones || {};
+
+    datosRecepcionOrden[itemId].identificaciones[productoId] =
+      datosRecepcionOrden[itemId].identificaciones[productoId] || {};
+
+    datosRecepcionOrden[itemId].identificaciones[productoId][numeroUnidad] =
+      datosRecepcionOrden[itemId].identificaciones[productoId][numeroUnidad] || {};
+
+    datosRecepcionOrden[itemId]
+      .identificaciones[productoId][numeroUnidad][campo] = input.value;
+  };
+});
+
+// PREFIJOS DE SERIES INTERNAS EN RECEPCIÓN DE OC
+c.querySelectorAll('[data-recepcion-prefijo]').forEach(select => {
+  select.onchange = () => {
+    const itemId = select.dataset.itemId;
+    const productoId = select.dataset.productoId;
+    const numeroUnidad = select.dataset.unidad;
+    const campo = select.dataset.campo;
+
+    let prefijo = select.value;
+
+    if (!prefijo) return;
+
+    if (prefijo === 'otro') {
+      prefijo = prompt('Ingresá el prefijo de la serie:');
+
+      if (!prefijo || !prefijo.trim()) {
+        select.value = '';
+        return;
+      }
+
+      prefijo = prefijo.trim().toUpperCase();
+    }
+
+    datosRecepcionOrden[itemId] =
+      datosRecepcionOrden[itemId] || {};
+
+    datosRecepcionOrden[itemId].identificaciones =
+      datosRecepcionOrden[itemId].identificaciones || {};
+
+    datosRecepcionOrden[itemId].identificaciones[productoId] =
+      datosRecepcionOrden[itemId].identificaciones[productoId] || {};
+
+    const unidad =
+      datosRecepcionOrden[itemId].identificaciones[productoId][numeroUnidad] =
+      datosRecepcionOrden[itemId].identificaciones[productoId][numeroUnidad] || {};
+
+    const input = c.querySelector(
+      `[data-recepcion-identificacion][data-item-id="${itemId}"][data-producto-id="${productoId}"][data-unidad="${numeroUnidad}"][data-campo="${campo}"]`
+    );
+
+    if (input) {
+      input.value = prefijo.toUpperCase() + '-' + input.value.trim().toUpperCase();
+      unidad[campo] = input.value;
+    }
+
+    select.value = '';
+  };
+});
+
+// CONFIRMAR RECEPCIÓN VINCULADA A ORDEN DE COMPRA
+const confirmarRecepcionOrden = c.querySelector(
+  '#compras-confirmar-recepcion-orden'
+);
+
+if (confirmarRecepcionOrden) {
+  let recepcionEnCurso = false;
+
+  confirmarRecepcionOrden.onclick = async () => {
+    if (recepcionEnCurso) return;
+
+   const orden = ordenRecepcionSeleccionada;
+
+if (!orden) {
+  mostrarError('No se encontró la orden de compra.');
+  return;
+}
+
+if (!remitoOrden.sinRemito) {
+  if (!remitoOrden.numero.trim()) {
+    mostrarError('Ingresá el número del remito.');
+    return;
+  }
+
+  if (!remitoOrden.fecha) {
+    mostrarError('Ingresá la fecha del remito.');
+    return;
+  }
+
+  if (remitoOrden.procesando || remitoOrden.datosPendientes) {
+    mostrarError('Terminá de revisar los datos del remito antes de confirmar.');
+    return;
+  }
+}
+
+    try {
+      const items = [];
+
+      for (const item of (orden.items || [])) {
+        const pendiente = Number(item.cantidad_pendiente || 0);
+        const datosItem = datosRecepcionOrden[item.id] || {};
+        const cantidad = Number(datosItem.cantidad || 0);
+
+        if (!Number.isInteger(cantidad) || cantidad < 0) {
+          throw new Error(
+            `La cantidad recibida de ${item.descripcion_proveedor} debe ser un entero igual o mayor a cero.`
+          );
+        }
+
+        if (cantidad > pendiente) {
+          throw new Error(
+            `La cantidad de ${item.descripcion_proveedor} supera lo pendiente (${pendiente}).`
+          );
+        }
+
+        // Si no se recibe este renglón, no se envía a la RPC.
+        if (cantidad === 0) continue;
+
+        const componentes = [];
+
+        for (const comp of (item.componentes || [])) {
+          const productoId = Number(comp.producto_id);
+
+          if (!comp.lleva_serie) {
+            componentes.push({
+              producto_id: productoId,
+              unidades: []
+            });
+
+            continue;
+          }
+
+         const configuracion =
+  obtenerConfiguracionIdentificacion(productoId);
+
+if (!configuracion) {
+  throw new Error(
+    `El componente ${comp.producto_nombre_snapshot} (ID ${productoId}) ` +
+    'todavía no tiene definida su configuración de identificación. ' +
+    'No se realizó ningún ingreso.'
+  );
+}
+
+const cantidadUnidades =
+  cantidad * Number(comp.cantidad_por_articulo);
+
+const identificaciones =
+  datosItem.identificaciones?.[productoId] || {};
+
+const unidades = [];
+const valoresUsados = new Set();
+
+for (
+  let numeroUnidad = 1;
+  numeroUnidad <= cantidadUnidades;
+  numeroUnidad++
+) {
+  const datos = identificaciones[numeroUnidad] || {};
+
+  const exterior = configuracion.exterior
+    ? String(datos.exterior || '').trim().toUpperCase()
+    : null;
+
+  const series = [];
+
+  for (
+    let numeroSerie = 1;
+    numeroSerie <= configuracion.cantidadSeries;
+    numeroSerie++
+  ) {
+    const valor = String(
+      datos[`serie${numeroSerie}`] || ''
+    ).trim().toUpperCase();
+
+    if (!valor) {
+      throw new Error(
+        `${comp.producto_nombre_snapshot}, unidad ${numeroUnidad}: ` +
+        `completá la serie interna ${numeroSerie}.`
+      );
+    }
+
+    series.push(valor);
+  }
+
+  if (configuracion.exterior && !exterior) {
+    throw new Error(
+      `${comp.producto_nombre_snapshot}, unidad ${numeroUnidad}: ` +
+      'completá el código exterior.'
+    );
+  }
+
+  const identificacionesUnidad = [
+    ...(exterior ? [exterior] : []),
+    ...series
+  ];
+
+  if (
+    new Set(identificacionesUnidad).size !==
+    identificacionesUnidad.length
+  ) {
+    throw new Error(
+      `La unidad ${numeroUnidad} de ${comp.producto_nombre_snapshot} ` +
+      'tiene identificaciones repetidas.'
+    );
+  }
+
+  for (const valor of identificacionesUnidad) {
+    if (valoresUsados.has(valor)) {
+      throw new Error(
+        `La identificación ${valor} está repetida en ` +
+        `${comp.producto_nombre_snapshot}.`
+      );
+    }
+
+    valoresUsados.add(valor);
+  }
+
+  unidades.push({
+    numero_unidad: numeroUnidad,
+    codigo_exterior: exterior,
+    series
+  });
+}
+
+componentes.push({
+  producto_id: productoId,
+  unidades
+});
+        }
+
+        items.push({
+          orden_item_id: Number(item.id),
+          cantidad_recibida: cantidad,
+          componentes
+        });
+      }
+
+      if (!items.length) {
+        throw new Error(
+          'Ingresá una cantidad recibida en al menos un artículo.'
+        );
+      }
+
+      const confirmar = confirm(
+        `¿Confirmás la recepción de la orden N.º ${orden.numero_orden}?\n\n` +
+        `Renglones que ingresan: ${items.length}\n\n` +
+        'La operación registrará el ingreso de mercadería en Stock.'
+      );
+
+      if (!confirmar) return;
+
+      recepcionEnCurso = true;
+      confirmarRecepcionOrden.disabled = true;
+      confirmarRecepcionOrden.textContent = 'REGISTRANDO RECEPCIÓN...';
+
+  let resultadoRecepcion;
+
+if (remitoOrden.sinRemito) {
+
+  resultadoRecepcion = await sb.rpc(
+    'registrar_compras_recepcion',
+    {
+      p_orden_compra_id: Number(orden.id),
+      p_items: items,
+      p_observaciones: 'Recepción física sin remito externo',
+      p_documentacion_estado: 'pendiente'
+    }
+  );
+
+} else {
+
+  resultadoRecepcion = await sb.rpc(
+    'registrar_compras_recepcion_con_remito',
+    {
+      p_orden_compra_id: Number(orden.id),
+      p_items: items,
+      p_numero_remito: remitoOrden.numero.trim(),
+      p_fecha_remito: remitoOrden.fecha,
+      p_observaciones: null,
+      p_documentacion_estado: 'pendiente'
+    }
+  );
+
+}
+
+const { data, error } = resultadoRecepcion;
+
+      if (error) throw error;
+
+      // La recepción ya quedó registrada.
+datosRecepcionOrden = {};
+
+remitoOrden = {
+  numero: '',
+  fecha: '',
+  archivo: '',
+  procesando: false,
+  datosPendientes: null,
+  sinRemito: false
+};
+
+      try {
+  await cargarOrdenes();
+  await cargarRecepciones();
+
+        ordenRecepcionSeleccionada = ordenes.find(
+          o => String(o.id) === String(orden.id)
+        );
+
+        vistaRecepciones = 'detalle';
+        render();
+
+        const zona = c.querySelector('#compras-mensaje');
+
+        if (zona) {
+          zona.innerHTML = `
+            <p style="color:#16803c;font-weight:bold">
+              La recepción fue registrada correctamente.
+            </p>
+            <p>
+              Número de recepción: ${escapar(data)}
+            </p>
+          `;
+        }
+
+      } catch (errorCarga) {
+        mostrarError(
+          'La recepción se registró correctamente, pero no se pudo actualizar la pantalla. Recargá las órdenes para ver las cantidades actualizadas. ' +
+          (errorCarga.message || '')
+        );
+      }
+
+    } catch (error) {
+      recepcionEnCurso = false;
+      confirmarRecepcionOrden.disabled = false;
+      confirmarRecepcionOrden.textContent =
+        'CONFIRMAR RECEPCIÓN E INGRESAR A STOCK';
+
+      mostrarError(
+        error.message || 'No se pudo registrar la recepción.'
+      );
+    }
+  };
+}
+
+// VOLVER AL LISTADO DE RECEPCIONES
+const volverRecepciones = c.querySelector(
+  '#compras-volver-recepciones'
+);
+
+if (volverRecepciones) {
+  volverRecepciones.onclick = () => {
+    vistaRecepciones = 'listado';
+    ordenRecepcionSeleccionada = null;
+    datosRecepcionOrden = {};
+    remitoOrden = {
+  numero: '',
+  fecha: '',
+  archivo: '',
+  procesando: false,
+  datosPendientes: null
+};
+    render();
+  };
+}
+    if (botonNueva) {
+      botonNueva.onclick = () => {
+        vistaOrdenes = 'nueva';
+        itemsNuevaOrden = [];
+        formProveedorId = '';
+        formFecha = new Date().toLocaleDateString('en-CA');
+        formObservaciones = '';
+        equivalencias = [];
+        render();
+      };
+    }
+
+    const filtroP = c.querySelector('#compras-filtro-proveedor');
+    if (filtroP) {
+      filtroP.onchange = () => {
+        filtroProveedor = filtroP.value;
+        render();
+      };
+    }
+
+    const filtroE = c.querySelector('#compras-filtro-estado');
+    if (filtroE) {
+      filtroE.onchange = () => {
+        filtroEstado = filtroE.value;
+        render();
+      };
+    }
+
+   c.querySelectorAll('[data-compras-detalle]').forEach(btn => {
+  btn.onclick = () => {
+    ordenSeleccionada = ordenes.find(
+      o => String(o.id) === btn.dataset.comprasDetalle
+    );
+    vistaOrdenes = 'detalle';
+    render();
+  };
+});
+
+const marcarEnviada = c.querySelector('#compras-marcar-enviada');
+
+if (marcarEnviada) {
+  marcarEnviada.onclick = async () => {
+
+    if (!ordenSeleccionada) return;
+
+    const confirmar = confirm(
+      `¿Confirmás que la orden N.º ${ordenSeleccionada.numero_orden} fue enviada al proveedor?`
+    );
+
+    if (!confirmar) return;
+
+    marcarEnviada.disabled = true;
+    marcarEnviada.textContent = 'Procesando...';
+
+    const ordenId = ordenSeleccionada.id;
+
+    const { data, error } = await sb.rpc(
+      'marcar_compras_orden_enviada',
+      {
+        p_orden_compra_id: Number(ordenId)
+      }
+    );
+
+    if (error) {
+      mostrarError(
+        error.message || 'No se pudo marcar la orden como enviada.'
+      );
+
+      marcarEnviada.disabled = false;
+      marcarEnviada.textContent = 'Marcar como enviada';
+      return;
+    }
+
+    try {
+      await cargarOrdenes();
+
+      ordenSeleccionada = ordenes.find(
+        o => String(o.id) === String(ordenId)
+      );
+
+      render();
+
+      const zona = c.querySelector('#compras-mensaje');
+
+      if (zona) {
+        zona.innerHTML = `
+          <p style="color:#16803c">
+            La orden N.º ${escapar(data)} fue marcada como enviada correctamente.
+          </p>
+        `;
+      }
+
+    } catch (errorCarga) {
+      mostrarError(
+        'La orden se envió, pero no se pudo actualizar la pantalla: ' +
+        (errorCarga.message || '')
+      );
+    }
+  };
+}
+
+
+const imprimir = c.querySelector('#compras-imprimir-orden');
+
+if (imprimir) {
+  imprimir.onclick = () => {
+    imprimirOrdenCompra(ordenSeleccionada);
+  };
+}
+    const volverListado = c.querySelector('#compras-volver-listado');
+    if (volverListado) {
+      volverListado.onclick = () => {
+        vistaOrdenes = 'listado';
+        render();
+      };
+    }
+
+    const cancelarNueva = c.querySelector('#compras-cancelar-nueva');
+    if (cancelarNueva) {
+      cancelarNueva.onclick = () => {
+        vistaOrdenes = 'listado';
+        render();
+      };
+    }
+
+    const proveedor = c.querySelector('#compras-nuevo-proveedor');
+    if (proveedor) {
+      proveedor.onchange = async () => {
+        formProveedorId = proveedor.value;
+        itemsNuevaOrden = [];
+
+        try {
+          await cargarEquivalencias(formProveedorId);
+          render();
+        } catch (error) {
+          mostrarError(error.message || 'No se pudieron cargar las equivalencias.');
+        }
+      };
+    }
+
+    const agregar = c.querySelector('#compras-agregar-item');
+    if (agregar) {
+      agregar.onclick = () => {
+        const equivalenciaId =
+          c.querySelector('#compras-nueva-equivalencia')?.value;
+
+        const cantidad = Number(
+          c.querySelector('#compras-nueva-cantidad')?.value
+        );
+
+        const unidad =
+          c.querySelector('#compras-nueva-unidad')?.value.trim() || 'UNIDAD';
+
+        const equivalencia = equivalencias.find(
+          e => String(e.id) === String(equivalenciaId)
+        );
+
+        if (!equivalencia) {
+          mostrarError('Seleccioná un artículo válido.');
+          return;
+        }
+
+        if (!Number.isFinite(cantidad) || cantidad <= 0) {
+          mostrarError('Ingresá una cantidad mayor a cero.');
+          return;
+        }
+
+        itemsNuevaOrden.push({
+          equivalencia_id: equivalencia.id,
+          descripcion: equivalencia.descripcion_proveedor,
+          cantidad,
+          unidad
+        });
+
+        render();
+      };
+    }
+
+    c.querySelectorAll('[data-compras-quitar-item]').forEach(btn => {
+      btn.onclick = () => {
+        itemsNuevaOrden.splice(
+          Number(btn.dataset.comprasQuitarItem), 1
+        );
+        render();
+      };
+    });
+
+    const guardar = c.querySelector('#compras-guardar-orden');
+    if (guardar) {
+      guardar.onclick = async () => {
+        const proveedorId =
+          c.querySelector('#compras-nuevo-proveedor')?.value;
+
+        const fecha =
+          c.querySelector('#compras-nueva-fecha')?.value;
+
+        const observaciones =
+          c.querySelector('#compras-nuevas-observaciones')?.value.trim() || null;
+
+        if (!proveedorId) {
+          mostrarError('Seleccioná un proveedor.');
+          return;
+        }
+
+        if (!fecha) {
+          mostrarError('Ingresá la fecha de la orden.');
+          return;
+        }
+
+        if (!itemsNuevaOrden.length) {
+          mostrarError('Agregá al menos un artículo.');
+          return;
+        }
+
+        guardar.disabled = true;
+        guardar.textContent = 'Guardando...';
+
+     const items = itemsNuevaOrden.map(item => ({
+  equivalencia_id: item.equivalencia_id,
+  descripcion_proveedor: item.descripcion,
+  cantidad_solicitada: item.cantidad,
+  unidad_medida: item.unidad
+}));
+
+        const { data, error } = await sb.rpc('guardar_compras_orden', {
+          p_proveedor_id: Number(proveedorId),
+          p_fecha_orden: fecha,
+          p_observaciones: observaciones,
+          p_items: items
+        });
+
+        if (error) {
+          mostrarError(error.message || 'No se pudo guardar la orden.');
+          guardar.disabled = false;
+          guardar.textContent = 'Guardar orden como borrador';
+          return;
+        }
+
+        try {
+          await cargarOrdenes();
+          vistaOrdenes = 'listado';
+          itemsNuevaOrden = [];
+          ordenSeleccionada = null;
+          render();
+
+          const zona = c.querySelector('#compras-mensaje');
+          if (zona) {
+            zona.innerHTML = `
+              <p style="color:#16803c">
+                Orden N.º ${escapar(data)} creada correctamente como borrador.
+              </p>
+            `;
+          }
+        } catch (errorCarga) {
+          mostrarError(
+            'La orden se guardó, pero no se pudo actualizar el listado: ' +
+            (errorCarga.message || '')
+          );
+        }
+      };
+    }
+
+    const fecha = c.querySelector('#compras-nueva-fecha');
+    if (fecha) {
+      fecha.onchange = () => {
+        formFecha = fecha.value;
+      };
+    }
+
+    const observaciones = c.querySelector('#compras-nuevas-observaciones');
+    if (observaciones) {
+      observaciones.oninput = () => {
+        formObservaciones = observaciones.value;
+      };
+    }
+  }
+
+async function iniciar() {
+  render();
+
+  try {
+    await Promise.all([
+      cargarOrdenes(),
+      cargarProveedores(),
+      cargarRecepciones()
+    ]);
+
+    try {
+      await cargarPresupuestos();
+    } catch (errorPresupuestos) {
+      console.error('Error al cargar presupuestos:', errorPresupuestos);
+    }
+
+    render();
+  } catch (error) {
+      const zona = c.querySelector('#compras-mensaje');
+      if (zona) {
+        zona.innerHTML = `
+          <p style="color:#b42318">
+            Error al cargar Compras: ${escapar(error.message)}
+          </p>
+        `;
+      } else {
+        render();
+        mostrarError(error.message || 'Error al cargar Compras.');
+      }
+    }
+  }
+
+  iniciar();
+}
+
+  /* ---------- LISTAS DE PRECIOS ---------- */
     async function vistaListasPrecios() {
   const c = document.getElementById('gestion-contenido');
   if (!c) return;
@@ -3508,9 +8736,9 @@ const comprobante = numeroNota
        </button>`
     : numeroRecibo
       ? esc(numeroRecibo)
-      : m.pedido_id
+             : m.pedido_id
         ? `Pedido #${esc(String(m.pedido_id))}`
-        : '—';
+        : '';
 
 const movimientoTexto = m.referencia === 'SALDO_INICIAL'
   ? 'Saldo inicial'
@@ -3559,15 +8787,15 @@ return `
     <td>${esc(movimientoTexto)}</td>
     <td>${comprobante}</td>
     <td class="num" style="color:#000;font-weight:600">
-  ${esDebe ? dinero(m.importe) : '—'}
+  ${esDebe ? dinero(m.importe) : ''}
 </td>
 <td class="num" style="color:${m.tipo === 'pago' ? '#218838' : '#000'};font-weight:600">
-  ${esDebe ? '—' : dinero(m.importe)}
+  ${esDebe ? '' : dinero(m.importe)}
 </td>
    <td class="num" style="color:#000;font-weight:600">
   ${dinero(saldosPorMovimiento[String(m.id)] ?? 0)}
 </td>
-    <td>${esc(observacionesLimpias || '—')}</td>
+    <td>${esc(observacionesLimpias)}</td>
   </tr>
 `;
                 }).join('')
@@ -12972,8 +18200,12 @@ recuperarBorradorIngresoStock();
           Listas de Precios
         </button>
 
-        <button class="pill-btn" data-gestion="proveedores">
+               <button class="pill-btn" data-gestion="proveedores">
           Proveedores
+        </button>
+
+        <button class="pill-btn" data-gestion="compras">
+          Compras
         </button>
       </div>
 
@@ -12984,16 +18216,21 @@ recuperarBorradorIngresoStock();
   `;
     c.querySelectorAll('[data-gestion]').forEach(b => {
     b.onclick = async () => {
-      const seccion = b.dataset.gestion;
-
-   if (seccion === 'proveedores') {
-  await vistaGestionProveedores();
-  return;
-}
+           const seccion = b.dataset.gestion;
 
       c.querySelectorAll('[data-gestion]').forEach(btn => {
         btn.classList.toggle('activa', btn === b);
       });
+
+      if (seccion === 'compras') {
+        await vistaGestionCompras();
+        return;
+      }
+
+      if (seccion === 'proveedores') {
+        await vistaGestionProveedores();
+        return;
+      }
 
       const destino = document.getElementById('gestion-contenido');
 
@@ -13009,8 +18246,535 @@ if (seccion === 'listas_precios') {
     };
   });
 }
+function vistaGestionCompras() {
+  const c = document.getElementById('gestion-contenido');
+  if (!c) return;
+
+  c.innerHTML = `
+    <div class="panel">
+      <div class="barra">
+        <h2>Gestión de Compras</h2>
+      </div>
+
+      <div class="pills">
+        <button class="pill-btn activa">
+          Equivalencias
+        </button>
+      </div>
+
+      <div id="compras-equivalencias-contenido" style="margin-top:16px">
+        <p class="vacio">Cargando equivalencias...</p>
+      </div>
+    </div>
+  `;
+
+  cargarPantallaEquivalencias();
+}
 
 
+async function cargarPantallaEquivalencias() {
+  const cont = document.getElementById('compras-equivalencias-contenido');
+  if (!cont) return;
+
+  try {
+    const [provRes, prodRes, equivRes] = await Promise.all([
+      sb.from('proveedores')
+        .select('id,nombre')
+        .eq('activo', true)
+        .order('nombre'),
+
+      sb.from('productos')
+        .select('id,nombre,lleva_serie,es_kit')
+        .eq('activo', true)
+        .order('nombre'),
+
+      sb.from('compras_equivalencias')
+        .select('id,proveedor_id,codigo_proveedor,descripcion_proveedor,creado_en')
+        .eq('activo', true)
+        .order('descripcion_proveedor')
+    ]);
+
+    if (provRes.error) throw provRes.error;
+    if (prodRes.error) throw prodRes.error;
+    if (equivRes.error) throw equivRes.error;
+
+    const proveedores = provRes.data || [];
+    const productos = prodRes.data || [];
+    const equivalencias = equivRes.data || [];
+
+    let componentes = [];
+
+    if (equivalencias.length) {
+      const ids = equivalencias.map(e => e.id);
+
+      const compRes = await sb
+        .from('compras_equivalencias_componentes')
+        .select('id,equivalencia_id,producto_id,cantidad_por_articulo,posicion')
+        .in('equivalencia_id', ids)
+        .order('posicion');
+
+      if (compRes.error) throw compRes.error;
+
+      componentes = compRes.data || [];
+    }
+
+    window.sgvComprasEquivDatos = {
+      proveedores,
+      productos,
+      equivalencias,
+      componentes
+    };
+
+    window.sgvComprasEquivEditando = null;
+
+    renderPantallaEquivalencias();
+
+  } catch (error) {
+    console.error('Error cargando equivalencias:', error);
+
+    cont.innerHTML = `
+      <p class="vacio">
+        No se pudieron cargar las equivalencias:
+        ${escComprasEquiv(error.message)}
+      </p>
+    `;
+  }
+}
+
+
+function escComprasEquiv(valor) {
+  return String(valor ?? '').replace(/[&<>"']/g, letra => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[letra]);
+}
+
+
+function renderPantallaEquivalencias() {
+  const cont = document.getElementById('compras-equivalencias-contenido');
+  if (!cont) return;
+
+  const datos = window.sgvComprasEquivDatos;
+  if (!datos) return;
+
+  const proveedores = datos.proveedores;
+  const productos = datos.productos;
+  const equivalencias = datos.equivalencias;
+  const componentes = datos.componentes;
+
+  const proveedorNombre = id =>
+    proveedores.find(p => p.id === id)?.nombre || 'Proveedor';
+
+  const productoNombre = id =>
+    productos.find(p => p.id === id)?.nombre || 'Producto';
+
+  const opcionesProveedores = proveedores.map(p => `
+    <option value="${p.id}">
+      ${escComprasEquiv(p.nombre)}
+    </option>
+  `).join('');
+
+  const opcionesProductos = productos.map(p => {
+    const detalles = [
+      p.lleva_serie ? 'Con serie' : '',
+      p.es_kit ? 'Kit' : ''
+    ].filter(Boolean).join(' · ');
+
+    return `
+      <option value="${p.id}">
+        ${escComprasEquiv(p.nombre)}
+        ${detalles ? ' — ' + detalles : ''}
+      </option>
+    `;
+  }).join('');
+
+  const filas = equivalencias.map(e => {
+    const lista = componentes
+      .filter(comp => comp.equivalencia_id === e.id)
+      .map(comp => `
+        <li>
+          ${escComprasEquiv(productoNombre(comp.producto_id))}
+          × ${comp.cantidad_por_articulo}
+        </li>
+      `).join('');
+
+    return `
+      <tr>
+        <td>${escComprasEquiv(proveedorNombre(e.proveedor_id))}</td>
+        <td>${escComprasEquiv(e.codigo_proveedor || '—')}</td>
+        <td>
+          <strong>${escComprasEquiv(e.descripcion_proveedor)}</strong>
+          <ul style="margin:5px 0 0 18px">
+            ${lista}
+          </ul>
+        </td>
+        <td>
+          <button class="btn-secundario"
+            type="button"
+            data-equiv-editar="${e.id}">
+            Editar
+          </button>
+
+          <button class="btn-secundario"
+            type="button"
+            data-equiv-desactivar="${e.id}">
+            Desactivar
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  cont.innerHTML = `
+    <div class="barra" style="margin-bottom:15px">
+      <div>
+        <h3>Equivalencias de proveedores</h3>
+        <p>
+          Relacioná los códigos y descripciones de cada proveedor
+          con los productos físicos que ingresan a nuestro stock.
+        </p>
+      </div>
+
+      <button class="btn-principal" type="button" id="btnNuevaEquiv">
+        + Nueva equivalencia
+      </button>
+    </div>
+
+    <div id="formularioEquivalencia" style="display:none"
+      class="panel">
+
+      <h3 id="tituloFormularioEquiv">Nueva equivalencia</h3>
+
+      <form id="formEquivalencia">
+        <div class="campo">
+          <label>Proveedor</label>
+          <select id="equivProveedor" required>
+            <option value="">Seleccionar proveedor</option>
+            ${opcionesProveedores}
+          </select>
+        </div>
+
+        <div class="campo">
+          <label>Código del proveedor</label>
+          <input id="equivCodigo"
+            type="text"
+            placeholder="Código del artículo (opcional)">
+        </div>
+
+        <div class="campo">
+          <label>Descripción del proveedor</label>
+          <input id="equivDescripcion"
+            type="text"
+            required
+            placeholder="Descripción del artículo">
+        </div>
+
+        <hr>
+
+        <h3>Componentes físicos</h3>
+
+        <p>
+          Indicá qué productos ingresan al stock y cuántas
+          unidades de cada uno corresponden a un artículo del proveedor.
+        </p>
+
+        <div id="equivComponentes"></div>
+
+        <button type="button"
+          class="btn-secundario"
+          id="btnAgregarComponente">
+          + Agregar componente
+        </button>
+
+        <div class="barra" style="margin-top:20px">
+          <button type="submit" class="btn-principal" id="btnGuardarEquiv">
+            Guardar equivalencia
+          </button>
+
+          <button type="button"
+            class="btn-secundario"
+            id="btnCancelarEquiv">
+            Cancelar
+          </button>
+        </div>
+
+        <p id="mensajeEquiv" style="margin-top:10px"></p>
+      </form>
+    </div>
+
+    <div style="margin-top:20px;overflow-x:auto">
+      <h3>Equivalencias activas (${equivalencias.length})</h3>
+
+      ${equivalencias.length ? `
+        <table>
+          <thead>
+            <tr>
+              <th>Proveedor</th>
+              <th>Código</th>
+              <th>Descripción y componentes</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>${filas}</tbody>
+        </table>
+      ` : `
+        <p class="vacio">
+          Todavía no hay equivalencias activas.
+        </p>
+      `}
+    </div>
+  `;
+
+  const formulario = document.getElementById('formEquivalencia');
+  const zonaComponentes = document.getElementById('equivComponentes');
+
+  function agregarFilaComponente(productoId = '', cantidad = 1) {
+    const fila = document.createElement('div');
+
+    fila.className = 'fila-componente-equiv';
+    fila.style.cssText = `
+      display:flex;
+      gap:10px;
+      align-items:center;
+      margin-bottom:10px;
+      flex-wrap:wrap;
+    `;
+
+    fila.innerHTML = `
+      <select class="equivProducto"
+        required
+        style="flex:2;min-width:220px">
+        <option value="">Seleccionar producto físico</option>
+        ${opcionesProductos}
+      </select>
+
+      <input class="equivCantidad"
+        type="number"
+        min="0.000001"
+        step="any"
+        required
+        value="${cantidad}"
+        style="width:120px"
+        placeholder="Cantidad">
+
+      <button type="button"
+        class="btn-secundario btnQuitarComponente">
+        Quitar
+      </button>
+    `;
+
+    zonaComponentes.appendChild(fila);
+
+    if (productoId) {
+      fila.querySelector('.equivProducto').value = productoId;
+    }
+  }
+
+  function abrirFormulario(equivalencia = null) {
+    window.sgvComprasEquivEditando = equivalencia;
+
+    document.getElementById('formularioEquivalencia').style.display = 'block';
+
+    document.getElementById('tituloFormularioEquiv').textContent =
+      equivalencia
+        ? 'Crear nueva versión de equivalencia'
+        : 'Nueva equivalencia';
+
+    document.getElementById('btnGuardarEquiv').textContent =
+      equivalencia
+        ? 'Guardar nueva versión'
+        : 'Guardar equivalencia';
+
+    document.getElementById('equivProveedor').value =
+      equivalencia?.proveedor_id || '';
+
+    document.getElementById('equivCodigo').value =
+      equivalencia?.codigo_proveedor || '';
+
+    document.getElementById('equivDescripcion').value =
+      equivalencia?.descripcion_proveedor || '';
+
+    zonaComponentes.innerHTML = '';
+
+    if (equivalencia) {
+      const anteriores = componentes
+        .filter(comp => comp.equivalencia_id === equivalencia.id);
+
+      anteriores.forEach(comp => {
+        agregarFilaComponente(
+          comp.producto_id,
+          comp.cantidad_por_articulo
+        );
+      });
+    } else {
+      agregarFilaComponente();
+    }
+
+    document.getElementById('mensajeEquiv').textContent = '';
+
+    document.getElementById('formularioEquivalencia')
+      .scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  document.getElementById('btnNuevaEquiv').onclick = () => {
+    abrirFormulario();
+  };
+
+  document.getElementById('btnAgregarComponente').onclick = () => {
+    agregarFilaComponente();
+  };
+
+  document.getElementById('btnCancelarEquiv').onclick = () => {
+    document.getElementById('formularioEquivalencia').style.display = 'none';
+    window.sgvComprasEquivEditando = null;
+  };
+
+  zonaComponentes.addEventListener('click', event => {
+    const boton = event.target.closest('.btnQuitarComponente');
+    if (!boton) return;
+
+    const filasActuales = zonaComponentes.querySelectorAll(
+      '.fila-componente-equiv'
+    );
+
+    if (filasActuales.length <= 1) {
+      alert('La equivalencia debe tener al menos un componente.');
+      return;
+    }
+
+    boton.closest('.fila-componente-equiv').remove();
+  });
+
+  cont.querySelectorAll('[data-equiv-editar]').forEach(boton => {
+    boton.onclick = () => {
+      const id = Number(boton.dataset.equivEditar);
+
+      const equivalencia = equivalencias.find(e => e.id === id);
+      if (equivalencia) abrirFormulario(equivalencia);
+    };
+  });
+
+  cont.querySelectorAll('[data-equiv-desactivar]').forEach(boton => {
+    boton.onclick = async () => {
+      const id = Number(boton.dataset.equivDesactivar);
+
+      const confirmar = confirm(
+        '¿Desactivar esta equivalencia?\\n\\n' +
+        'No se eliminará ningún registro ni componente.'
+      );
+
+      if (!confirmar) return;
+
+      boton.disabled = true;
+
+      try {
+        const { error } = await sb
+          .from('compras_equivalencias')
+          .update({
+            activo: false,
+            actualizado_en: new Date().toISOString()
+          })
+          .eq('id', id)
+          .eq('activo', true);
+
+        if (error) throw error;
+
+        alert('Equivalencia desactivada correctamente.');
+        await cargarPantallaEquivalencias();
+
+      } catch (error) {
+        console.error(error);
+        alert('No se pudo desactivar: ' + error.message);
+        boton.disabled = false;
+      }
+    };
+  });
+
+  formulario.addEventListener('submit', async event => {
+    event.preventDefault();
+
+    const botonGuardar = document.getElementById('btnGuardarEquiv');
+    const mensaje = document.getElementById('mensajeEquiv');
+
+    const proveedorId = Number(
+      document.getElementById('equivProveedor').value
+    );
+
+    const codigo = document.getElementById('equivCodigo').value.trim();
+    const descripcion = document.getElementById('equivDescripcion').value.trim();
+
+    const filas = [
+      ...zonaComponentes.querySelectorAll('.fila-componente-equiv')
+    ];
+
+    const listaComponentes = filas.map(fila => ({
+      producto_id: Number(fila.querySelector('.equivProducto').value),
+      cantidad_por_articulo: Number(fila.querySelector('.equivCantidad').value)
+    }));
+
+    if (!proveedorId || !descripcion) {
+      mensaje.textContent = 'Completá el proveedor y la descripción.';
+      return;
+    }
+
+    if (
+      listaComponentes.some(c =>
+        !c.producto_id ||
+        !Number.isFinite(c.cantidad_por_articulo) ||
+        c.cantidad_por_articulo <= 0
+      )
+    ) {
+      mensaje.textContent = 'Revisá los productos y sus cantidades.';
+      return;
+    }
+
+    const ids = listaComponentes.map(c => c.producto_id);
+
+    if (new Set(ids).size !== ids.length) {
+      mensaje.textContent = 'No se puede repetir un producto.';
+      return;
+    }
+
+    botonGuardar.disabled = true;
+    mensaje.textContent = 'Guardando equivalencia...';
+
+    try {
+      const anterior = window.sgvComprasEquivEditando;
+
+      const { data, error } = await sb.rpc(
+        'guardar_compras_equivalencia',
+        {
+          p_id: anterior ? anterior.id : null,
+          p_proveedor_id: proveedorId,
+          p_codigo_proveedor: codigo || null,
+          p_descripcion_proveedor: descripcion,
+          p_componentes: listaComponentes
+        }
+      );
+
+      if (error) throw error;
+
+      alert(
+        anterior
+          ? 'Nueva versión creada correctamente. La anterior quedó inactiva.'
+          : 'Equivalencia creada correctamente.'
+      );
+
+      window.sgvComprasEquivEditando = null;
+
+      await cargarPantallaEquivalencias();
+
+    } catch (error) {
+      console.error('Error guardando equivalencia:', error);
+
+      mensaje.textContent = 'Error: ' + error.message;
+      botonGuardar.disabled = false;
+    }
+  });
+}
 async function vistaGestionProveedores() {
   const c = document.getElementById('gestion-contenido');
 

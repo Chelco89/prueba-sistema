@@ -6799,7 +6799,7 @@ async function verListaPrecios(id, nombre) {
 
   const { data: precios, error: errorPrecios } = await sb
     .from('lista_precios_items')
-    .select('producto_id,precio')
+   .select('producto_id,precio,orden')
     .eq('lista_precio_id', Number(id));
 
   if (errorPrecios) {
@@ -6831,15 +6831,20 @@ async function verListaPrecios(id, nombre) {
     productos.map(p => [String(p.id), p.nombre])
   );
 
-  const filas = (precios || [])
-    .filter(p => productosPorId.has(String(p.producto_id)))
-    .sort((a, b) =>
-      productosPorId.get(String(a.producto_id))
-        .localeCompare(
-          productosPorId.get(String(b.producto_id)),
-          'es'
-        )
-    );
+const filas = (precios || [])
+  .filter(p => productosPorId.has(String(p.producto_id)))
+  .sort((a, b) => {
+    const ordenA = a.orden ?? 999999;
+    const ordenB = b.orden ?? 999999;
+
+    if (ordenA !== ordenB) return ordenA - ordenB;
+
+    return productosPorId.get(String(a.producto_id))
+      .localeCompare(
+        productosPorId.get(String(b.producto_id)),
+        'es'
+      );
+  });
 
   const filasHTML = filas.map(p => `
     <tr>
@@ -6960,7 +6965,7 @@ async function verListaPrecios(id, nombre) {
 
       const { data: precios, error: errorPrecios } = await sb
         .from('lista_precios_items')
-        .select('producto_id,precio')
+       .select('producto_id,precio,orden')
         .eq('lista_precio_id', Number(id));
 
       if (errorPrecios) {
@@ -6977,21 +6982,46 @@ async function verListaPrecios(id, nombre) {
         ])
       );
 
-    const productosConPrecio = productos.filter(p =>
-  preciosPorProducto.has(String(p.id))
+  const ordenPorProducto = new Map(
+  (precios || []).map(p => [
+    String(p.producto_id),
+    p.orden
+  ])
 );
+
+const productosConPrecio = productos
+  .filter(p => preciosPorProducto.has(String(p.id)))
+  .sort((a, b) => {
+    const ordenA = ordenPorProducto.get(String(a.id)) ?? 999999;
+    const ordenB = ordenPorProducto.get(String(b.id)) ?? 999999;
+
+    return ordenA - ordenB;
+  });
 
 listado.innerHTML = productosConPrecio.length
   ? productosConPrecio.map(p => {
       const clave = String(p.id);
       const actual = preciosPorProducto.get(clave);
 
-      return `
-        <div class="fila">
-          <div class="dato">
-            <b>${esc(p.nombre)}</b>
-            <small>Incluido en esta lista</small>
-          </div>
+    return `
+  <div class="fila lp-fila-orden"
+    data-producto-id="${p.id}"
+    style="align-items:center">
+
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <button type="button"
+        class="btn sec chico lp-subir"
+        title="Subir producto">▲</button>
+
+      <button type="button"
+        class="btn sec chico lp-bajar"
+        title="Bajar producto">▼</button>
+    </div>
+
+    <div class="dato" style="flex:2">
+      <b>${esc(p.nombre)}</b>
+      <small>Incluido en esta lista</small>
+    </div>
 
           <div class="dato">
             <label for="lp-precio-${p.id}">Precio ($)</label>
@@ -7020,6 +7050,28 @@ listado.innerHTML = productosConPrecio.length
   : '<p class="vacio">Esta lista todavía no tiene productos con precios.</p>';
 
       cargando.textContent = '';
+      // Ordenar productos de la lista
+listado.querySelectorAll('.lp-subir').forEach(b => {
+  b.onclick = () => {
+    const fila = b.closest('.lp-fila-orden');
+    const anterior = fila.previousElementSibling;
+
+    if (anterior) {
+      listado.insertBefore(fila, anterior);
+    }
+  };
+});
+
+listado.querySelectorAll('.lp-bajar').forEach(b => {
+  b.onclick = () => {
+    const fila = b.closest('.lp-fila-orden');
+    const siguiente = fila.nextElementSibling;
+
+    if (siguiente) {
+      listado.insertBefore(siguiente, fila);
+    }
+  };
+});
       formulario.hidden = false;
       const botonAgregar = document.getElementById('lp-agregar-producto');
 const contenedorAgregar = document.getElementById('lp-agregar-contenedor');
@@ -7201,12 +7253,13 @@ listado.addEventListener('click', e => {
           return;
         }
 
-        const filas = entradas.map(input => ({
-          lista_precio_id: Number(id),
-          producto_id: Number(input.dataset.productoId),
-          precio: Number(input.value),
-          actualizado_por: perfil.id
-        }));
+       const filas = entradas.map((input, indice) => ({
+  lista_precio_id: Number(id),
+  producto_id: Number(input.dataset.productoId),
+  precio: Number(input.value),
+  orden: indice + 1,
+  actualizado_por: perfil.id
+}));
 
         const boton = document.getElementById('lp-precios-guardar');
         boton.disabled = true;
@@ -9016,6 +9069,7 @@ document.getElementById('cc-fecha-desde').value = desde;
 }
 }
 
+
 async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
   const c = document.getElementById('contenido');
   c.innerHTML = '<div class="panel">Cargando presupuesto…</div>';
@@ -9064,17 +9118,17 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
   let precios = [];
 
   if (idsItems.length) {
-   const { data, error } = await sb
-  .from('pedido_item_precios')
-  .select(`
-    pedido_item_id,
-    precio_unitario,
-    descuento_tipo,
-    descuento_valor,
-    descuento_importe,
-    total_linea
-  `)
-  .in('pedido_item_id', idsItems);
+    const { data, error } = await sb
+      .from('pedido_item_precios')
+      .select(`
+        pedido_item_id,
+        precio_unitario,
+        descuento_tipo,
+        descuento_valor,
+        descuento_importe,
+        total_linea
+      `)
+      .in('pedido_item_id', idsItems);
 
     if (error) {
       c.innerHTML = `<div class="panel">
@@ -9102,7 +9156,7 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
     preciosPorItem[String(precio.pedido_item_id)] = precio;
   });
 
-  let total = 0;
+  let subtotal = 0;
   let hayPreciosPendientes = false;
 
   const filas = itemsPrincipales.map(item => {
@@ -9122,17 +9176,17 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
     }
 
     const precioUnitario = Number(precio.precio_unitario || 0);
-const totalLinea = Number(precio.total_linea);
-const descuentoImporte = Number(precio.descuento_importe || 0);
+    const totalLinea = Number(precio.total_linea);
+    const descuentoImporte = Number(precio.descuento_importe || 0);
 
-const etiquetaDescuento =
-  precio.descuento_tipo === 'porcentaje'
-    ? `${precio.descuento_valor}%`
-    : precio.descuento_tipo === 'importe'
-      ? dinero(descuentoImporte)
-      : '—';
+    const etiquetaDescuento =
+      precio.descuento_tipo === 'porcentaje'
+        ? `${precio.descuento_valor}%`
+        : precio.descuento_tipo === 'importe'
+          ? dinero(descuentoImporte)
+          : '—';
 
-total += totalLinea;
+    subtotal += totalLinea;
 
     const componentes = (items || []).filter(
       hijo => String(hijo.padre_item_id) === String(item.id)
@@ -9156,10 +9210,26 @@ total += totalLinea;
         <td class="num">${cantidad.toLocaleString('es-AR')}</td>
         <td class="num">${dinero(precioUnitario)}</td>
         <td class="num">${esc(etiquetaDescuento)}</td>
-<td class="num">${dinero(totalLinea)}</td>
+        <td class="num">${dinero(totalLinea)}</td>
       </tr>
     `;
   }).join('');
+
+  const tipoDescuentoGlobal = p.descuento_global_tipo || 'ninguno';
+  const valorDescuentoGlobal = Number(p.descuento_global_valor || 0);
+
+  let importeDescuentoGlobal = 0;
+  let etiquetaDescuentoGlobal = '—';
+
+  if (tipoDescuentoGlobal === 'porcentaje' && valorDescuentoGlobal > 0) {
+    importeDescuentoGlobal = subtotal * valorDescuentoGlobal / 100;
+    etiquetaDescuentoGlobal = `${valorDescuentoGlobal}%`;
+  } else if (tipoDescuentoGlobal === 'importe' && valorDescuentoGlobal > 0) {
+    importeDescuentoGlobal = valorDescuentoGlobal;
+    etiquetaDescuentoGlobal = dinero(valorDescuentoGlobal);
+  }
+
+  const totalFinal = Math.max(0, subtotal - importeDescuentoGlobal);
 
   c.innerHTML = `
     <div class="panel">
@@ -9195,17 +9265,29 @@ total += totalLinea;
               <th>Producto</th>
               <th class="num">Cantidad</th>
               <th class="num">Precio unitario</th>
-<th class="num">Descuento</th>
-<th class="num">Total</th>
+              <th class="num">Descuento</th>
+              <th class="num">Total</th>
             </tr>
           </thead>
           <tbody>
-            ${filas || '<tr><td colspan="4">El presupuesto no tiene productos.</td></tr>'}
+            ${filas || '<tr><td colspan="5">El presupuesto no tiene productos.</td></tr>'}
           </tbody>
           <tfoot>
             <tr>
-             <th colspan="4" class="num">Total registrado</th>
-              <th class="num">${dinero(total)}</th>
+              <th colspan="4" class="num">Subtotal</th>
+              <th class="num">${dinero(subtotal)}</th>
+            </tr>
+            <tr>
+              <th colspan="4" class="num">
+                Descuento global ${etiquetaDescuentoGlobal !== '—'
+                  ? `(${esc(etiquetaDescuentoGlobal)})`
+                  : ''}
+              </th>
+              <th class="num">− ${dinero(importeDescuentoGlobal)}</th>
+            </tr>
+            <tr>
+              <th colspan="4" class="num">Total final${hayPreciosPendientes ? ' parcial' : ''}</th>
+              <th class="num">${dinero(totalFinal)}</th>
             </tr>
           </tfoot>
         </table>
@@ -9214,7 +9296,8 @@ total += totalLinea;
       ${hayPreciosPendientes ? `
         <p class="vacio">
           Atención: hay productos sin precio histórico registrado.
-          El total mostrado es parcial y no incluye esos productos.
+          Los importes mostrados son parciales y el descuento global
+          se calcula sobre el subtotal disponible.
         </p>
       ` : ''}
     </div>
@@ -9223,7 +9306,6 @@ total += totalLinea;
   document.getElementById('cc-presupuesto-volver').onclick =
     () => verCuentaCorriente(cuentaId);
 }
-
 
     /* ---------- CAJA ---------- */
 
@@ -19638,10 +19720,34 @@ document.getElementById('btn-eliminar-proveedor').onclick = async () => {
         ${productosLista.map(x => `<option value="${esc(x.nombre)}">`).join('')}
       </datalist>
 
-      <button type="button" class="btn sec chico" id="cot-mas"
+          <button type="button" class="btn sec chico" id="cot-mas"
         style="margin-top:10px;width:100%;border-style:dashed">
         + Agregar producto
       </button>
+
+      <div class="panel" style="margin-top:15px;padding:12px">
+        <label style="margin-top:0">DESCUENTO GLOBAL DE LA COTIZACIÓN</label>
+
+        <select id="cot-descuento-global-tipo">
+          <option value="ninguno">Sin descuento global</option>
+          <option value="porcentaje">Porcentaje (%)</option>
+          <option value="importe">Importe fijo ($)</option>
+        </select>
+
+        <label for="cot-descuento-global-valor">VALOR DEL DESCUENTO</label>
+        <input
+          type="number"
+          id="cot-descuento-global-valor"
+          min="0"
+          step="0.01"
+          value="0"
+          placeholder="0"
+        >
+
+        <small style="color:var(--gris)">
+          Se aplica una sola vez sobre el subtotal, después de los descuentos individuales.
+        </small>
+      </div>
 
       <label for="cot-coment">OBSERVACIONES</label>
       <input id="cot-coment" placeholder="Observaciones de la cotización">
@@ -19882,11 +19988,31 @@ if (
     });
   }
 
+   const tipoDescuentoGlobal =
+    document.getElementById('cot-descuento-global-tipo').value;
+
+  const valorDescuentoGlobal = Number(
+    document.getElementById('cot-descuento-global-valor').value || 0
+  );
+
+  if (
+    !Number.isFinite(valorDescuentoGlobal) ||
+    valorDescuentoGlobal < 0 ||
+    (tipoDescuentoGlobal === 'porcentaje' && valorDescuentoGlobal > 100)
+  ) {
+    aviso.innerHTML =
+      '<div class="msg err">Revisá el descuento global. Ingresá un valor válido.</div>';
+    return;
+  }
+
   const datos = {
     cliente_id: clienteId,
     fecha_entrega: document.getElementById('cot-fecha').value || null,
     modalidad: document.getElementById('cot-modalidad').value,
     comentarios: document.getElementById('cot-coment').value.trim(),
+    descuento_global_tipo: tipoDescuentoGlobal,
+    descuento_global_valor:
+      tipoDescuentoGlobal === 'ninguno' ? 0 : valorDescuentoGlobal,
     items: itemsCotizacion
   };
 
@@ -20833,6 +20959,7 @@ if (selectorCotCliente) {
   });
 }
 
+
 function cotActualizarPrecioFila(fila) {
   const resumen = fila.querySelector('.precio-resumen');
   if (!resumen) return;
@@ -20986,26 +21113,27 @@ function cotActualizarPrecioFila(fila) {
     return;
   }
 
-  let descuento = 0;
+  let descuentoUnitario = 0;
 
   if (tipo === 'porcentaje') {
-    descuento = subtotal * valor / 100;
+    descuentoUnitario = precio * valor / 100;
   } else if (tipo === 'importe') {
-    descuento = Math.min(valor, subtotal);
+    descuentoUnitario = Math.min(valor, precio);
   }
 
-  const total = Math.max(0, subtotal - descuento);
+  const descuentoTotal = descuentoUnitario * cantidad;
+  const total = Math.max(0, subtotal - descuentoTotal);
 
   fila.dataset.precioUnitario = String(precio);
   fila.dataset.descuentoTipo = tipo;
   fila.dataset.descuentoValor = String(valor);
-  fila.dataset.descuentoImporte = String(descuento);
+  fila.dataset.descuentoImporte = String(descuentoTotal);
   fila.dataset.totalLinea = String(total);
 
   calculo.innerHTML =
-    `<div>Precio unitario: $${formatoDinero(precio)} · ` +
+    `<div>Pr Unit: $${formatoDinero(precio)} · ` +
+    `Dcto Unit: ($${formatoDinero(descuentoUnitario)}) · ` +
     `Subtotal: $${formatoDinero(subtotal)} · ` +
-    `Descuento: -$${formatoDinero(descuento)} · ` +
     `Total: $${formatoDinero(total)}</div>`;
 }
 
@@ -21042,10 +21170,10 @@ function cotAgregarItem() {
       <div class="desc-controls"
         style="display:none;grid-template-columns:1fr 1fr;gap:8px">
 
-        <select class="desc-tipo">
-          <option value="porcentaje">Porcentaje (%)</option>
-          <option value="importe">Importe fijo ($ por línea)</option>
-        </select>
+      <select class="desc-tipo">
+  <option value="porcentaje">Porcentaje (%)</option>
+  <option value="importe">Importe fijo ($ por unidad)</option>
+</select>
 
         <input class="desc-valor"
           type="number"
@@ -21883,10 +22011,17 @@ if (botonNuevaCotizacion) botonNuevaCotizacion.hidden = true;
   document.getElementById('cot-modalidad').value =
     cot.modalidad || 'retira';
 
-  document.getElementById('cot-coment').value =
-    cot.comentarios || '';
+document.getElementById('cot-coment').value =
+  cot.comentarios || '';
 
-  document.getElementById('cot-aviso').textContent = '';
+// Recuperar el descuento global guardado.
+document.getElementById('cot-descuento-global-tipo').value =
+  cot.descuento_global_tipo || 'ninguno';
+
+document.getElementById('cot-descuento-global-valor').value =
+  Number(cot.descuento_global_valor || 0);
+
+document.getElementById('cot-aviso').textContent = '';
 
   // Cargar el mapa de precios del cliente, sin recalcular los precios guardados.
   const preciosCargados = await cotCargarPreciosCliente();
@@ -21970,19 +22105,19 @@ async function detalleCotizacion(id, volver) {
     .filter(i => !i.padre_item_id)
     .sort((a, b) => a.id - b.id);
 
- const { data: precios, error: errorPrecios } = await sb
-  .from('cotizacion_item_precios')
-  .select(`
-    cotizacion_item_id,
-    lista_precio_id,
-    precio_unitario,
-    descuento_tipo,
-    descuento_valor,
-    descuento_importe,
-    total_linea,
-    origen_precio
-  `)
-  .in('cotizacion_item_id', items.map(i => i.id));
+  const { data: precios, error: errorPrecios } = await sb
+    .from('cotizacion_item_precios')
+    .select(`
+      cotizacion_item_id,
+      lista_precio_id,
+      precio_unitario,
+      descuento_tipo,
+      descuento_valor,
+      descuento_importe,
+      total_linea,
+      origen_precio
+    `)
+    .in('cotizacion_item_id', items.map(i => i.id));
 
   if (errorPrecios) {
     c.innerHTML = `<div class="panel"><div class="msg err">${esc(errorPrecios.message)}</div></div>`;
@@ -21998,10 +22133,24 @@ async function detalleCotizacion(id, volver) {
     currency: 'ARS'
   });
 
-  const total = items.reduce((suma, i) => {
+  // Subtotal después de los descuentos individuales
+  const subtotal = items.reduce((suma, i) => {
     const precio = mapaPrecios.get(String(i.id));
     return suma + Number(precio?.total_linea || 0);
   }, 0);
+
+  // Calcular descuento global una sola vez
+  const tipoGlobal = cot.descuento_global_tipo || 'ninguno';
+  const valorGlobal = Number(cot.descuento_global_valor || 0);
+
+  const importeGlobal =
+    tipoGlobal === 'porcentaje'
+      ? subtotal * valorGlobal / 100
+      : tipoGlobal === 'importe'
+        ? valorGlobal
+        : 0;
+
+  const total = Math.max(0, subtotal - importeGlobal);
 
   const filas = items.map(i => {
     const precio = mapaPrecios.get(String(i.id));
@@ -22025,21 +22174,28 @@ async function detalleCotizacion(id, volver) {
     `;
   }).join('');
 
-    c.innerHTML = `
-    <div class="panel remito">
-     <div class="no-print acciones sup">
-  <button class="btn sec chico" id="cot-volver">← Volver</button>
-  <button class="btn chico" id="cot-imprimir">Imprimir / guardar PDF</button>
-  <button class="btn chico" id="cot-compartir">Compartir</button>
+  const etiquetaGlobal =
+    tipoGlobal === 'porcentaje'
+      ? `Descuento global (${valorGlobal}%)`
+      : tipoGlobal === 'importe'
+        ? 'Descuento global'
+        : '';
 
-${cot.estado === 'borrador'
-  ? `
-    <button class="btn sec chico" id="cot-editar">Editar cotización</button>
-    <button class="btn sec chico" id="cot-eliminar">Eliminar cotización</button>
-    <button class="btn chico" id="cot-confirmar">Confirmar cotización</button>
-  `
-  : ''}
-</div>
+  c.innerHTML = `
+    <div class="panel remito">
+      <div class="no-print acciones sup">
+        <button class="btn sec chico" id="cot-volver">← Volver</button>
+        <button class="btn chico" id="cot-imprimir">Imprimir / guardar PDF</button>
+        <button class="btn chico" id="cot-compartir">Compartir</button>
+
+        ${cot.estado === 'borrador'
+          ? `
+            <button class="btn sec chico" id="cot-editar">Editar cotización</button>
+            <button class="btn sec chico" id="cot-eliminar">Eliminar cotización</button>
+            <button class="btn chico" id="cot-confirmar">Confirmar cotización</button>
+          `
+          : ''}
+      </div>
 
       <div class="enc">
         <div class="num-remito">
@@ -22068,9 +22224,17 @@ ${cot.estado === 'borrador'
         <tbody>${filas}</tbody>
       </table>
 
-      <h3 style="text-align:right">
-        Total de la cotización: ${dinero(total)}
-      </h3>
+      <div style="margin-top:18px;text-align:right">
+        <p><b>Subtotal:</b> ${dinero(subtotal)}</p>
+
+        ${importeGlobal > 0
+          ? `<p><b>${etiquetaGlobal}:</b> - ${dinero(importeGlobal)}</p>`
+          : ''}
+
+        <h3 style="margin-top:8px">
+          Total de la cotización: ${dinero(total)}
+        </h3>
+      </div>
 
       ${cot.comentarios
         ? `<p><b>Observaciones:</b> ${esc(cot.comentarios)}</p>`
@@ -22085,78 +22249,80 @@ ${cot.estado === 'borrador'
 
   document.getElementById('cot-compartir').onclick = () =>
     compartirCotizacion(cot, items, mapaPrecios);
+
   const btnEditar = document.getElementById('cot-editar');
 
-if (btnEditar) {
-  btnEditar.onclick = async () => {
-    await vistaVentas({
-      editarCotizacion: {
-        cot,
-        items,
-        mapaPrecios
+  if (btnEditar) {
+    btnEditar.onclick = async () => {
+      await vistaVentas({
+        editarCotizacion: {
+          cot,
+          items,
+          mapaPrecios
+        }
+      });
+    };
+  }
+
+  const btnEliminar = document.getElementById('cot-eliminar');
+
+  if (btnEliminar) {
+    btnEliminar.onclick = async () => {
+      const numero = String(cot.numero_cotizacion).padStart(6, '0');
+
+      if (!confirm(
+        `¿Eliminar definitivamente la cotización N.º ${numero}?\n\nEsta acción no se puede deshacer.`
+      )) return;
+
+      btnEliminar.disabled = true;
+      btnEliminar.textContent = 'Eliminando...';
+
+      const { error } = await sb.rpc('eliminar_cotizacion', {
+        p_cotizacion_id: cot.id
+      });
+
+      if (error) {
+        alert('No se pudo eliminar la cotización: ' + error.message);
+        btnEliminar.disabled = false;
+        btnEliminar.textContent = 'Eliminar cotización';
+        return;
       }
-    });
-  };
+
+      alert('Cotización eliminada correctamente.');
+
+      await volver();
+    };
+  }
+
+  const btnConfirmar = document.getElementById('cot-confirmar');
+
+  if (btnConfirmar) {
+    btnConfirmar.onclick = async () => {
+      if (!confirm(
+        `¿Confirmar la cotización N.º ${String(cot.numero_cotizacion).padStart(6, '0')} y convertirla en un pedido normal?`
+      )) return;
+
+      btnConfirmar.disabled = true;
+      btnConfirmar.textContent = 'Confirmando…';
+
+      const { data, error } = await sb.rpc(
+        'confirmar_cotizacion',
+        { p_cotizacion_id: cot.id }
+      );
+
+      if (error) {
+        alert('No se pudo confirmar la cotización: ' + error.message);
+        btnConfirmar.disabled = false;
+        btnConfirmar.textContent = 'Confirmar cotización';
+        return;
+      }
+
+      alert('Cotización confirmada. Se generó el pedido N.º ' + data);
+
+      await detalleCotizacion(id, volver);
+    };
+  }
 }
-    const btnEliminar = document.getElementById('cot-eliminar');
-
-if (btnEliminar) {
-  btnEliminar.onclick = async () => {
-    const numero = String(cot.numero_cotizacion).padStart(6, '0');
-
-    if (!confirm(
-      `¿Eliminar definitivamente la cotización N.º ${numero}?\n\nEsta acción no se puede deshacer.`
-    )) return;
-
-    btnEliminar.disabled = true;
-    btnEliminar.textContent = 'Eliminando...';
-
-    const { error } = await sb.rpc('eliminar_cotizacion', {
-      p_cotizacion_id: cot.id
-    });
-
-    if (error) {
-      alert('No se pudo eliminar la cotización: ' + error.message);
-      btnEliminar.disabled = false;
-      btnEliminar.textContent = 'Eliminar cotización';
-      return;
-    }
-
-    alert('Cotización eliminada correctamente.');
-
-    await volver();
-  };
-}
-    const btnConfirmar = document.getElementById('cot-confirmar');
-
-if (btnConfirmar) {
-  btnConfirmar.onclick = async () => {
-    if (!confirm(
-      `¿Confirmar la cotización N.º ${String(cot.numero_cotizacion).padStart(6, '0')} y convertirla en un pedido normal?`
-    )) return;
-
-    btnConfirmar.disabled = true;
-    btnConfirmar.textContent = 'Confirmando…';
-
-    const { data, error } = await sb.rpc(
-      'confirmar_cotizacion',
-      { p_cotizacion_id: cot.id }
-    );
-
-    if (error) {
-      alert('No se pudo confirmar la cotización: ' + error.message);
-      btnConfirmar.disabled = false;
-      btnConfirmar.textContent = 'Confirmar cotización';
-      return;
-    }
-
-    alert('Cotización confirmada. Se generó el pedido N.º ' + data);
-
-    await detalleCotizacion(id, volver);
-  };
-}
-}
-
 function plantillaHtmlCotizacion(cot, items, mapaPrecios) {
   const dinero = valor => Number(valor || 0).toLocaleString('es-AR', {
     style: 'currency',
@@ -22187,10 +22353,27 @@ function plantillaHtmlCotizacion(cot, items, mapaPrecios) {
     `;
   }).join('');
 
-  const total = items.reduce((suma, i) => {
+  const subtotal = items.reduce((suma, i) => {
     const precio = mapaPrecios.get(String(i.id));
     return suma + Number(precio?.total_linea || 0);
   }, 0);
+
+  const tipoGlobal = cot.descuento_global_tipo || 'ninguno';
+  const valorGlobal = Number(cot.descuento_global_valor || 0);
+
+  const importeGlobal =
+    tipoGlobal === 'porcentaje'
+      ? subtotal * valorGlobal / 100
+      : tipoGlobal === 'importe'
+        ? valorGlobal
+        : 0;
+
+  const total = Math.max(0, subtotal - importeGlobal);
+
+  const etiquetaGlobal =
+    tipoGlobal === 'porcentaje'
+      ? `Descuento global (${valorGlobal}%)`
+      : 'Descuento global';
 
   return `
     <!doctype html>
@@ -22207,14 +22390,18 @@ function plantillaHtmlCotizacion(cot, items, mapaPrecios) {
         th, td { border-bottom:1px solid #ddd; padding:10px 8px; text-align:left; vertical-align:top; }
         th { background:#f2f5f9; }
         .numero { text-align:right; white-space:nowrap; }
-        .total {
-  text-align: right;
-  margin-top: 24px;
-  font-size: 18px;
-  width: 100%;
-  box-sizing: border-box;
-  padding-right: 8px;
-}
+        .totales {
+          text-align:right;
+          margin-top:24px;
+          font-size:15px;
+          width:100%;
+          box-sizing:border-box;
+          padding-right:8px;
+        }
+        .total-final {
+          font-size:19px;
+          margin-top:10px;
+        }
         @media print { body { margin:12mm; } }
       </style>
     </head>
@@ -22245,7 +22432,17 @@ function plantillaHtmlCotizacion(cot, items, mapaPrecios) {
           <tbody>${filas}</tbody>
         </table>
 
-        <h2 class="total">Total de la cotización: ${dinero(total)}</h2>
+        <div class="totales">
+          <p><b>Subtotal:</b> ${dinero(subtotal)}</p>
+
+          ${importeGlobal > 0
+            ? `<p><b>${etiquetaGlobal}:</b> - ${dinero(importeGlobal)}</p>`
+            : ''}
+
+          <h2 class="total-final">
+            Total de la cotización: ${dinero(total)}
+          </h2>
+        </div>
 
         ${cot.comentarios
           ? `<p><b>Comentarios:</b> ${esc(cot.comentarios)}</p>`
@@ -22255,7 +22452,6 @@ function plantillaHtmlCotizacion(cot, items, mapaPrecios) {
     </html>
   `;
 }
-
 
 async function imprimirCotizacion(cot, items, mapaPrecios) {
   const ventana = window.open('', '_blank');
@@ -22641,7 +22837,7 @@ th, td {
 }
 
 async function compartirCotizacion(cot, items, mapaPrecios) {
-  const dinero = valor => Number(valor).toLocaleString('es-AR', {
+  const dinero = valor => Number(valor || 0).toLocaleString('es-AR', {
     style: 'currency',
     currency: 'ARS'
   });
@@ -22657,14 +22853,31 @@ async function compartirCotizacion(cot, items, mapaPrecios) {
 
     return `${i.producto} x ${i.cantidad}
 Precio unitario: ${dinero(precio.precio_unitario)}
-Descuento: ${dinero(precio.descuento_importe)}
+Descuento individual: ${dinero(precio.descuento_importe)}
 Total: ${dinero(precio.total_linea)}`;
   });
 
-  const total = items.reduce((suma, i) => {
+  const subtotal = items.reduce((suma, i) => {
     const precio = mapaPrecios.get(String(i.id));
     return suma + Number(precio?.total_linea || 0);
   }, 0);
+
+  const tipoGlobal = cot.descuento_global_tipo || 'ninguno';
+  const valorGlobal = Number(cot.descuento_global_valor || 0);
+
+  const importeGlobal =
+    tipoGlobal === 'porcentaje'
+      ? subtotal * valorGlobal / 100
+      : tipoGlobal === 'importe'
+        ? valorGlobal
+        : 0;
+
+  const total = Math.max(0, subtotal - importeGlobal);
+
+  const etiquetaGlobal =
+    tipoGlobal === 'porcentaje'
+      ? `Descuento global (${valorGlobal}%)`
+      : 'Descuento global';
 
   const mensaje = [
     'DISTRIBUIDORA SGV',
@@ -22676,7 +22889,11 @@ Total: ${dinero(precio.total_linea)}`;
     '',
     ...lineas,
     '',
-    `TOTAL: ${dinero(total)}`,
+    `SUBTOTAL: ${dinero(subtotal)}`,
+    importeGlobal > 0
+      ? `${etiquetaGlobal}: - ${dinero(importeGlobal)}`
+      : '',
+    `TOTAL FINAL: ${dinero(total)}`,
     cot.comentarios ? `Observaciones: ${cot.comentarios}` : ''
   ].filter(Boolean).join('\n');
 
@@ -22691,13 +22908,12 @@ Total: ${dinero(precio.total_linea)}`;
       navigator.canShare({ files: [archivo] })
     ) {
       try {
-       await navigator.share({
-  files: [archivo],
-  title: `Cotización SGV ${numero}`
-});
+        await navigator.share({
+          files: [archivo],
+          title: `Cotización SGV ${numero}`
+        });
         return;
       } catch (error) {
-        // Si el usuario canceló, no hacemos nada más
         if (error.name === 'AbortError') return;
 
         console.warn('No se pudo compartir el PDF:', error);
@@ -22733,7 +22949,6 @@ Total: ${dinero(precio.total_linea)}`;
     alert('No se pudo generar el PDF. Revisá la conexión e intentá nuevamente.');
   }
 }
-
     /* Tiempo real: cuando alguien crea o cambia un pedido, se actualiza la lista sola */
     let canalPedidos = null, tRefresco;
     function suscribirPedidos() {
@@ -23681,11 +23896,25 @@ Producto más comprado: ${
         const hayPreciosFaltantes = conPrecios &&
           items.some(i => !precios.has(String(i.id)));
 
-        const total = conPrecios && !hayPreciosFaltantes
-          ? items.reduce((suma, i) =>
-            suma + Number(precios.get(String(i.id)).total_linea), 0)
-          : null;
+      const subtotal = conPrecios && !hayPreciosFaltantes
+  ? items.reduce((suma, i) =>
+    suma + Number(precios.get(String(i.id)).total_linea), 0)
+  : null;
 
+const tipoGlobal = p.descuento_global_tipo || 'ninguno';
+const valorGlobal = Number(p.descuento_global_valor || 0);
+
+const descuentoGlobal = subtotal === null
+  ? null
+  : tipoGlobal === 'porcentaje'
+    ? subtotal * valorGlobal / 100
+    : tipoGlobal === 'importe'
+      ? Math.min(subtotal, valorGlobal)
+      : 0;
+
+const total = subtotal === null
+  ? null
+  : Math.max(0, subtotal - descuentoGlobal);
         return `
       <section class="copia">
         <header>
@@ -23716,12 +23945,24 @@ Producto más comprado: ${
           <tbody>${filas(conPrecios)}</tbody>
         </table>
 
-        ${conPrecios ? `
-          <h2 class="total">
-            Total del presupuesto:
-            ${total === null ? 'No disponible: faltan precios' : dinero(total)}
-          </h2>
-        ` : ''}
+       ${conPrecios ? `
+  <div class="total">
+    <p>
+      Subtotal:
+      ${subtotal === null ? 'No disponible: faltan precios' : dinero(subtotal)}
+    </p>
+    ${tipoGlobal !== 'ninguno' && descuentoGlobal !== null ? `
+      <p>
+        Descuento global${tipoGlobal === 'porcentaje' ? ` (${valorGlobal}%)` : ''}:
+        -${dinero(descuentoGlobal)}
+      </p>
+    ` : ''}
+    <h2>
+      Total final:
+      ${total === null ? 'No disponible: faltan precios' : dinero(total)}
+    </h2>
+  </div>
+` : ''}
 
        ${p.comentarios
             ? `<p><b>Comentarios:</b> ${esc(p.comentarios)}</p>`
@@ -24294,6 +24535,62 @@ ${p.nota_deposito
   && p.estado === 'listo';
       const itemsOrdenados = [...p.pedido_items].sort((a, b) => a.id - b.id);
 
+      const mostrarResumenPrecios = ['ventas', 'admin', 'supervisor'].includes(perfil.rol);
+
+let resumenPreciosHTML = '';
+
+if (mostrarResumenPrecios) {
+  const idsItemsPrincipales = itemsOrdenados
+    .filter(i => !i.padre_item_id)
+    .map(i => i.id);
+
+  const { data: preciosPedido, error: errorPrecios } = await sb
+    .from('pedido_item_precios')
+    .select('pedido_item_id, total_linea')
+    .in('pedido_item_id', idsItemsPrincipales);
+
+  if (
+    !errorPrecios &&
+    preciosPedido &&
+    preciosPedido.length === idsItemsPrincipales.length &&
+    !p.precios_pendientes
+  ) {
+    const subtotal = preciosPedido.reduce(
+      (suma, item) => suma + Number(item.total_linea || 0),
+      0
+    );
+
+    const tipoGlobal = p.descuento_global_tipo || 'ninguno';
+    const valorGlobal = Number(p.descuento_global_valor || 0);
+
+    const descuentoGlobal = tipoGlobal === 'porcentaje'
+      ? subtotal * valorGlobal / 100
+      : tipoGlobal === 'importe'
+        ? Math.min(subtotal, valorGlobal)
+        : 0;
+
+    const totalFinal = Math.max(0, subtotal - descuentoGlobal);
+
+    resumenPreciosHTML = `
+      <div style="margin-top:16px;padding:12px;border:1px solid #dbe2ea;border-radius:8px">
+        <p><b>Subtotal:</b> ${dinero(subtotal)}</p>
+        ${tipoGlobal !== 'ninguno' ? `
+          <p><b>Descuento global${tipoGlobal === 'porcentaje' ? ` (${valorGlobal}%)` : ''}:</b> -${dinero(descuentoGlobal)}</p>
+        ` : ''}
+        <h3 style="text-align:right;margin-bottom:0">
+          Total final: ${dinero(totalFinal)}
+        </h3>
+      </div>
+    `;
+  } else {
+    resumenPreciosHTML = `
+      <p class="msg" style="margin-top:12px">
+        El resumen de importes no está disponible porque faltan precios registrados.
+      </p>
+    `;
+  }
+}
+
 const filas = itemsOrdenados
   .filter(i => !i.padre_item_id)
   .map(i => {
@@ -24348,7 +24645,8 @@ const filas = itemsOrdenados
        <b>Fecha de entrega:</b> ${fmtFecha(p.fecha_entrega)}<br>
        <b>Creado:</b> ${fmtFechaHora(p.creado_en)}${p.fecha_listo ? `<br><b>Listo:</b> ${fmtFechaHora(p.fecha_listo)}` : ''}
        ${p.fecha_entregado ? `<br><b>Entregado:</b> ${fmtFechaHora(p.fecha_entregado)}` : ''}</p>
-    <table><thead><tr><th>Producto</th><th class="num">Cantidad</th></tr></thead><tbody>${filas}</tbody></table>
+   <table><thead><tr><th>Producto</th><th class="num">Cantidad</th></tr></thead><tbody>${filas}</tbody></table>
+${resumenPreciosHTML}
     ${p.comentarios ? `<p><b>Comentarios:</b> ${esc(p.comentarios)}</p>` : ''}
 ${p.nota_deposito ? `<p><b>Observaciones de entrega:</b> ${esc(p.nota_deposito)}</p>` : ''}
 ${p.enargas_transferido !== null ? `<p><b>Series transferidas en ENARGAS:</b> ${p.enargas_transferido ? 'Sí' : 'No'}</p>` : ''}

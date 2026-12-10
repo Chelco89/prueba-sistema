@@ -14909,10 +14909,10 @@ style="width:100%;padding:8px;margin-top:5px;text-transform:uppercase;font-weigh
 
     <div style="display:flex;gap:10px;margin:18px 0;flex-wrap:wrap">
 
-  <button type="button" class="btn chico" id="stock-tab-ingreso">
-    Ingreso de mercadería
-  </button>
-
+<button type="button" class="btn chico" id="stock-tab-ingreso"
+  style="display:none">
+  Ingreso de mercadería
+</button>
   <button type="button" class="btn chico sec" id="stock-tab-productos">
     Stock de productos
   </button>
@@ -14921,12 +14921,12 @@ style="width:100%;padding:8px;margin-top:5px;text-transform:uppercase;font-weigh
     Historial de movimientos
   </button>
   <button type="button" class="btn chico sec" id="stock-tab-unidades">
-  Identificación de unidades
+  Series disponibles
 </button>
 
 </div>
 
-<div id="stock-panel-ingreso">
+<div id="stock-panel-ingreso" style="display:none">
   <div class="panel" style="margin-top:20px">
     <h3>Ingreso de mercadería</h3>
     <p class="vacio">
@@ -14978,9 +14978,8 @@ style="width:100%;padding:8px;margin-top:5px;text-transform:uppercase;font-weigh
 
     <label for="stock-tipo">Movimiento</label>
     <select id="stock-tipo" required>
-      <option value="inicial">Cargar stock inicial</option>
-      <option value="ajuste">Ajustar stock actual</option>
-    </select>
+  <option value="ajuste">Ajustar stock actual</option>
+</select>
 
     <label for="stock-cantidad">Cantidad de unidades</label>
     <input id="stock-cantidad" type="number" min="0"
@@ -15062,54 +15061,13 @@ style="width:100%;padding:8px;margin-top:5px;text-transform:uppercase;font-weigh
     </div>
     <div id="stock-panel-unidades" style="display:none">
 
-  <h3>Identificación de unidades</h3>
+  <h3>Buscar unidad por identificación</h3>
 
-  <p class="vacio">
-    Consultá las unidades físicas registradas y completá sus códigos
-    exteriores y números internos.
-  </p>
-
- <div style="display:flex;gap:12px;flex-wrap:wrap;margin:15px 0">
-
-  <div style="flex:1;min-width:200px">
-    <label for="stock-unidades-filtro-producto">
-      Producto
-    </label>
-
-    <select id="stock-unidades-filtro-producto">
-      <option value="">Todos los productos</option>
-    </select>
-  </div>
-
-  <div style="flex:1;min-width:160px">
-    <label for="stock-unidades-filtro-estado">
-      Estado
-    </label>
-
-    <select id="stock-unidades-filtro-estado">
-      <option value="">Todos</option>
-      <option value="disponible">Disponibles</option>
-      <option value="asignada">Asignadas</option>
-    </select>
-  </div>
-
-  <div style="display:flex;align-items:end">
-    <button
-      type="button"
-      class="btn sec chico"
-      id="stock-unidades-limpiar">
-      Limpiar filtros
-    </button>
-  </div>
-
-<div class="panel" style="margin-top:15px">
-  <h3>Buscar número de serie interno</h3>
-
-  <div style="display:flex;gap:8px;flex-wrap:wrap">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:15px 0">
     <input
       type="text"
       id="stock-unidades-buscar-serie"
-      placeholder="Ingresá el número completo o una parte"
+      placeholder="Número de serie interno o código exterior"
       style="flex:1;min-width:200px;text-transform:uppercase"
     >
 
@@ -15121,38 +15079,16 @@ style="width:100%;padding:8px;margin-top:5px;text-transform:uppercase;font-weigh
     </button>
   </div>
 
-  <p class="vacio">
-    Podés buscar, por ejemplo, SRME0358 y encontrar MG22-SRME0358.
-  </p>
-</div>
-<div class="panel" style="margin-top:15px">
-  <h3>Identificar unidades existentes</h3>
-
-  <p class="vacio">
-    Registrá los códigos de unidades que ya tenés físicamente
-    en stock, sin modificar las cantidades.
-  </p>
-
-  <button
-    type="button"
-    class="btn"
-    id="stock-unidades-agregar-existentes">
-    + Identificar stock existente
-  </button>
+ <div
+  id="stock-unidades-sugerencias"
+  style="position:relative;z-index:10">
 </div>
 
-<div
-  id="stock-unidades-formulario"
-  style="display:none;margin-top:20px">
+<div id="stock-unidades-resultados" class="vacio">
+  Ingresá un número de serie o código exterior para buscar.
 </div>
 
-<div id="stock-unidades-lista" class="vacio">
-  Cargando...
 </div>
-
-
-</div>
-  </div>
 `;
 
       const aviso = document.getElementById('stock-aviso');
@@ -15401,92 +15337,59 @@ const tabUnidades = document.getElementById('stock-tab-unidades');
       tabIngreso.onclick = () => mostrarSolapaStock('ingreso');
 tabProductos.onclick = () => mostrarSolapaStock('productos');
 tabHistorial.onclick = () => mostrarSolapaStock('historial');
-tabUnidades.onclick = async () => {
+tabUnidades.onclick = () => {
   mostrarSolapaStock('unidades');
-  await cargarUnidadesSerializadas();
-};
-document.getElementById(
-  'stock-unidades-agregar-existentes'
-).onclick = abrirFormularioStockExistente;
-document.getElementById(
-  'stock-unidades-filtro-producto'
-).onchange = () => {
-  sessionStorage.setItem(
-    CLAVE_PRODUCTO_UNIDADES,
-    document.getElementById(
-      'stock-unidades-filtro-producto'
-    ).value
-  );
-
-  cargarUnidadesSerializadas();
 };
 
-document.getElementById(
-  'stock-unidades-filtro-estado'
-).onchange = () => {
-  sessionStorage.setItem(
-    CLAVE_ESTADO_UNIDADES,
-    document.getElementById(
-      'stock-unidades-filtro-estado'
-    ).value
-  );
+const buscadorUnidades = document.getElementById(
+  'stock-unidades-buscar-serie'
+);
 
-  cargarUnidadesSerializadas();
-};
-document.getElementById(
+const botonBuscarUnidades = document.getElementById(
   'stock-unidades-ejecutar-busqueda'
-).onclick = () => {
-  const texto = document.getElementById(
-    'stock-unidades-buscar-serie'
-  ).value.trim().toUpperCase();
+);
 
-  sessionStorage.setItem(
-    'stock_unidades_buscar_serie',
-    texto
-  );
+const resultadosUnidades = document.getElementById(
+  'stock-unidades-resultados'
+);
 
-  cargarUnidadesSerializadas();
+async function ejecutarBusquedaUnidadStock() {
+  const texto = buscadorUnidades.value.trim().toUpperCase();
+
+  if (!texto) {
+    resultadosUnidades.innerHTML =
+      '<p class="vacio">Ingresá un número de serie o código exterior.</p>';
+    return;
+  }
+
+  resultadosUnidades.innerHTML =
+    '<p class="vacio">Buscando unidades...</p>';
+
+  // La consulta se conecta en el siguiente paso.
+}
+
+botonBuscarUnidades.onclick = buscarUnidadStock;
+
+buscadorUnidades.oninput = () => {
+  buscarSugerenciasUnidadesStock();
 };
 
-// BUSCAR AUTOMÁTICAMENTE AL ESCRIBIR
-document.getElementById(
-  'stock-unidades-buscar-serie'
-).oninput = () => {
-  const texto = document.getElementById(
-    'stock-unidades-buscar-serie'
-  ).value.trim().toUpperCase();
-
-  sessionStorage.setItem(
-    'stock_unidades_buscar_serie',
-    texto
-  );
-
-  cargarUnidadesSerializadas();
-};
-
-document.getElementById(
-  'stock-unidades-buscar-serie'
-).onkeydown = (e) => {
+buscadorUnidades.onkeydown = (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
-    cargarUnidadesSerializadas();
+
+    document.getElementById(
+      'stock-unidades-sugerencias'
+    ).innerHTML = '';
+
+    buscarUnidadStock();
   }
-};
-document.getElementById(
-  'stock-unidades-limpiar'
-).onclick = async () => {
-  sessionStorage.removeItem(CLAVE_PRODUCTO_UNIDADES);
-  sessionStorage.removeItem(CLAVE_ESTADO_UNIDADES);
 
-  document.getElementById(
-    'stock-unidades-filtro-producto'
-  ).value = '';
-
-  document.getElementById(
-    'stock-unidades-filtro-estado'
-  ).value = '';
-
-  await cargarUnidadesSerializadas();
+  if (e.key === 'Escape') {
+    document.getElementById(
+      'stock-unidades-sugerencias'
+    ).innerHTML = '';
+  }
 };
 
 // Al entrar a Stock, mostrar primero Ingreso de mercadería.
@@ -15530,7 +15433,7 @@ function agregarFilaIngresoStock() {
   >
 
   <div class="stock-ingreso-series" style="display:none;margin-top:12px">
-    <p><b>Identificación de unidades</b></p>
+    <p><b>Series disponibles</b></p>
 
     <div class="stock-ingreso-generador" style="display:none">
 
@@ -16077,10 +15980,987 @@ fila.querySelector('.stock-kit-generar-codigos').onclick = () => {
 
 document.getElementById('stock-agregar-producto').onclick =
   agregarFilaIngresoStock;
-  async function abrirFormularioIdentificacionUnidad(id) {
-  const formulario = document.getElementById(
-    'stock-unidades-formulario'
+ 
+
+
+      async function cargarPantallaStock() {
+        const { data: productos, error } = await sb
+          .from('productos')
+          .select('id,nombre,stock,activo,lleva_serie')
+          .eq('activo', true)
+          .order('nombre');
+
+        if (error) {
+          aviso.innerHTML =
+            `<div class="msg err">${esc(error.message)}</div>`;
+          return;
+        }
+
+        selector.innerHTML = productos.map(p =>
+  `<option
+    value="${p.id}"
+    data-lleva-serie="${p.lleva_serie}">
+    ${esc(p.nombre)} — Stock: ${p.stock}
+  </option>`
+).join('');
+        const itemsIngreso = document.getElementById('stock-ingreso-items');
+
+if (!itemsIngreso.children.length && productos.length) {
+  agregarFilaIngresoStock();
+}
+       const filtroProducto = document.getElementById('stock-filtro-producto');
+
+const productoSeleccionado = filtroProducto.value;
+
+filtroProducto.innerHTML =
+  '<option value="">Todos los productos</option>' +
+  productos.map(p => `
+    <option value="${p.id}">${esc(p.nombre)}</option>
+  `).join('');
+
+filtroProducto.value = productoSeleccionado;
+
+        document.getElementById('stock-lista').innerHTML =
+          productos.length ? productos.map(p => `
+        <div class="fila">
+          <div class="dato"><b>${esc(p.nombre)}</b></div>
+          <div><b>${p.stock}</b> unidades</div>
+        </div>
+      `).join('') : '<p>No hay productos activos.</p>';
+
+        const fechaDia = document.getElementById('stock-fecha-dia').value;
+const fechaDesde = document.getElementById('stock-fecha-desde').value;
+const fechaHasta = document.getElementById('stock-fecha-hasta').value;
+const productoFiltro = document.getElementById('stock-filtro-producto').value;
+const remitoFiltro =
+  document.getElementById('stock-filtro-remito').value.trim();
+
+const estadoRemitoFiltro =
+  document.getElementById('stock-filtro-pendientes').value;
+
+let consultaMovimientos = sb
+  .from('stock_movimientos')
+.select(`
+  *,
+  productos(nombre),
+  stock_remitos${(remitoFiltro || estadoRemitoFiltro) ? '!inner' : ''}(
+    id,
+    numero_remito,
+    fecha_remito,
+    proveedor
+  )
+`)
+  .order('creado_en', { ascending: false });
+
+if (fechaDia) {
+  const inicio = new Date(`${fechaDia}T00:00:00-03:00`).toISOString();
+  const fin = new Date(`${fechaDia}T00:00:00-03:00`);
+  fin.setDate(fin.getDate() + 1);
+
+  consultaMovimientos = consultaMovimientos
+    .gte('creado_en', inicio)
+    .lt('creado_en', fin.toISOString());
+} else {
+  if (fechaDesde) {
+    consultaMovimientos = consultaMovimientos.gte(
+      'creado_en',
+      new Date(`${fechaDesde}T00:00:00-03:00`).toISOString()
+    );
+  }
+
+  if (fechaHasta) {
+    const fin = new Date(`${fechaHasta}T00:00:00-03:00`);
+    fin.setDate(fin.getDate() + 1);
+
+    consultaMovimientos = consultaMovimientos.lt(
+      'creado_en',
+      fin.toISOString()
+    );
+  }
+}
+
+if (productoFiltro) {
+  consultaMovimientos = consultaMovimientos.eq(
+    'producto_id',
+    Number(productoFiltro)
   );
+}
+if (remitoFiltro) {
+  consultaMovimientos = consultaMovimientos.ilike(
+    'stock_remitos.numero_remito',
+    `%${remitoFiltro}%`
+  );
+}
+
+if (estadoRemitoFiltro === 'pendientes') {
+  consultaMovimientos = consultaMovimientos
+    .not('remito_id', 'is', null)
+    .is('stock_remitos.numero_remito', null);
+}
+
+if (estadoRemitoFiltro === 'completos') {
+  consultaMovimientos = consultaMovimientos
+    .not('remito_id', 'is', null)
+    .not('stock_remitos.numero_remito', 'is', null);
+}
+
+const { data: movimientos, error: errorMov } =
+  await consultaMovimientos.limit(100);
+
+        if (errorMov) {
+          document.getElementById('stock-historial').innerHTML =
+            `<div class="msg err">${esc(errorMov.message)}</div>`;
+          return;
+        }
+
+        document.getElementById('stock-historial').innerHTML =
+  movimientos.length ? movimientos.map(m => `
+    <div class="fila">
+      <div class="dato">
+        <b>${esc(m.productos?.nombre || 'Producto')}</b>
+        <small>${new Date(m.creado_en).toLocaleString('es-AR')}</small>
+<small>${esc(m.observacion || '')}</small>
+
+${m.remito_id ? `
+  <small>
+    <b>Remito:</b>
+    ${esc(m.stock_remitos?.numero_remito || 'Pendiente de completar')}
+  </small>
+  ${m.stock_remitos?.fecha_remito ? `
+    <small>Fecha del remito: ${esc(m.stock_remitos.fecha_remito)}</small>
+  ` : ''}
+  ${m.stock_remitos?.proveedor ? `
+    <small>Proveedor: ${esc(m.stock_remitos.proveedor)}</small>
+  ` : ''}
+  ${!m.stock_remitos?.numero_remito ? `
+  <button
+    type="button"
+    class="btn chico sec stock-completar-remito"
+    data-remito-id="${m.remito_id}"
+    style="margin-top:6px">
+    Completar remito
+  </button>
+` : ''}
+` : ''}
+      </div>
+
+      <div>
+        ${esc(m.tipo)}: ${m.cantidad}<br>
+        <small>${m.stock_anterior} → ${m.stock_nuevo}</small>
+
+        ${m.tipo === 'salida' && m.pedido_id ? `
+          <button
+            type="button"
+            class="btn chico sec stock-ver-presupuesto"
+            data-pedido-id="${m.pedido_id}"
+            style="margin-top:6px">
+            Ver presupuesto
+          </button>
+        ` : ''}
+      </div>
+    </div>
+  `).join('') : '<p>Todavía no hay movimientos registrados.</p>';
+
+document.querySelectorAll('.stock-ver-presupuesto').forEach(btn => {
+  btn.onclick = () => {
+    detallePedido(btn.dataset.pedidoId, volverAlHistorialStock);
+  };
+});
+document.querySelectorAll('.stock-completar-remito').forEach(btn => {
+  btn.onclick = async () => {
+    const numero = prompt('Ingresá el número de remito:');
+    if (numero === null) return;
+
+    const fecha = prompt('Ingresá la fecha del remito (AAAA-MM-DD):');
+    if (fecha === null) return;
+
+   const fechaIngresada = fecha.trim();
+const partesFecha = fechaIngresada.split('-');
+
+const fechaValida =
+  partesFecha.length === 3 &&
+  /^\d{4}-\d{2}-\d{2}$/.test(fechaIngresada) &&
+  (() => {
+    const [anio, mes, dia] = partesFecha.map(Number);
+    const fecha = new Date(anio, mes - 1, dia);
+
+    return (
+      fecha.getFullYear() === anio &&
+      fecha.getMonth() === mes - 1 &&
+      fecha.getDate() === dia
+    );
+  })();
+
+if (!numero.trim() || !fechaValida) {
+  alert('Ingresá un número y una fecha real válida (AAAA-MM-DD).');
+  return;
+}
+
+    btn.disabled = true;
+
+    try {
+      const { error } = await sb.rpc('completar_datos_remito', {
+        p_remito_id: Number(btn.dataset.remitoId),
+        p_numero_remito: numero.trim(),
+        p_fecha_remito: fechaIngresada
+      });
+
+      if (error) throw error;
+
+      alert('Remito completado correctamente.');
+      await cargarPantallaStock();
+
+    } catch (error) {
+      alert(error.message || 'No se pudo completar el remito.');
+      btn.disabled = false;
+    }
+  };
+});
+      }
+
+      tipo.onchange = () => {
+        cantidad.value = '';
+        cantidad.min = tipo.value === 'ajuste' ? '0' : '1';
+        cantidad.placeholder = tipo.value === 'ajuste'
+          ? 'Nuevo stock total'
+          : 'Cantidad de unidades';
+      };
+
+      document.getElementById('stock-registrar-ingreso').onclick =
+  async () => {
+    aviso.innerHTML = '';
+
+    const filas = [
+      ...document.querySelectorAll('.stock-ingreso-fila')
+    ];
+
+    let errorSeries = false;
+
+const items = filas.map(fila => {
+  const productoSelect = fila.querySelector('.stock-ingreso-producto');
+
+  const llevaSerie =
+    productoSelect.selectedOptions[0]?.dataset.llevaSerie === 'true';
+
+  const item = {
+    producto_id: Number(productoSelect.value),
+    cantidad: Number(
+      fila.querySelector('.stock-ingreso-cantidad').value
+    )
+  };
+
+
+const idProducto = Number(item.producto_id);
+const esKitMG22 = [34, 41, 44].includes(idProducto);
+
+if (esKitMG22) {
+  item.unidades = [
+    ...fila.querySelectorAll('.stock-ingreso-unidad')
+  ]
+    .map(unidad => {
+      const input = unidad.querySelector(
+        '.stock-unidad-numero-serie'
+      );
+
+      const valor = input?.value.trim().toUpperCase() || '';
+
+      if (!valor) {
+        return { series: [] };
+      }
+
+      const serie = valor.startsWith('MG22-')
+        ? valor
+        : 'MG22-' + valor;
+
+      return {
+        series: [serie]
+      };
+    });
+
+  if (
+    item.unidades.length > item.cantidad ||
+    item.unidades.some(unidad => unidad.series.length > 1)
+  ) {
+    errorSeries = true;
+  }
+
+} else if (llevaSerie) {
+  const prefijos = {
+    68: 'MG31-',
+    55: 'MG22-',
+    57: 'TT18-',
+    56: 'MG33-'
+  };
+
+  const idsKit = [116, 117, 118, 119, 120, 139, 140];
+   const esKit = idsKit.includes(idProducto);
+const esProducto37 = Number(idProducto) === 37;
+  item.unidades = [
+    ...fila.querySelectorAll('.stock-ingreso-unidad')
+  ]
+    .map(unidad => {
+      const codigoExterior =
+        unidad.querySelector('.stock-unidad-codigo-exterior')
+          ?.value.trim().toUpperCase() || null;
+
+      const series = [
+        ...unidad.querySelectorAll('.stock-unidad-numero-serie')
+      ]
+        .map(input => {
+          const valor = input.value.trim().toUpperCase();
+
+          if (!valor) return null;
+
+          const prefijo =
+            input.dataset.prefijo || prefijos[item.producto_id];
+
+          if (!prefijo) return valor;
+
+          return prefijo + valor.replace(
+            new RegExp('^' + prefijo, 'i'),
+            ''
+          );
+        })
+        .filter(Boolean);
+
+      return {
+        codigo_exterior: codigoExterior,
+        series
+      };
+    })
+    .filter(unidad =>
+      unidad.codigo_exterior || unidad.series.length > 0
+    );
+
+  if (esKit) {
+    if (
+      item.unidades.length !== item.cantidad ||
+      item.unidades.some(unidad =>
+        !unidad.codigo_exterior ||
+        unidad.series.length !== 2
+      )
+    ) {
+      errorSeries = true;
+    }
+
+   } else if (esProducto37) {
+    if (
+      item.unidades.length !== item.cantidad ||
+      item.unidades.some(unidad =>
+        !unidad.codigo_exterior ||
+        unidad.series.length !== 1
+      )
+    ) {
+      errorSeries = true;
+    }
+
+   } else if (esProducto37) {
+    if (
+      item.unidades.length !== item.cantidad ||
+      item.unidades.some(unidad =>
+        !unidad.codigo_exterior ||
+        unidad.series.length !== 1
+      )
+    ) {
+      errorSeries = true;
+    }
+
+  } else if (
+    [55, 56, 57, 68].includes(idProducto) &&
+    item.unidades.length !== item.cantidad
+  ) {
+    errorSeries = true;
+  }
+}
+
+return item;
+});
+
+
+if (errorSeries) {
+  aviso.innerHTML =
+    '<div class="msg err">Revisá las identificaciones: cada unidad debe tener su código exterior y la cantidad de series internas que corresponda al producto.</div>';
+  return;
+}
+
+
+  if (
+  !items.length ||
+  items.some(item =>
+    !item.producto_id ||
+    !Number.isInteger(item.cantidad) ||
+    item.cantidad <= 0
+  )
+) {
+  aviso.innerHTML =
+    '<div class="msg err">Revisá los productos y las cantidades ingresadas.</div>';
+  return;
+}
+
+    const numeroRemito =
+      document.getElementById('stock-ingreso-numero-remito').value.trim();
+
+    const fechaRemito =
+      document.getElementById('stock-ingreso-fecha-remito').value;
+
+    if (Boolean(numeroRemito) !== Boolean(fechaRemito)) {
+      aviso.innerHTML =
+        '<div class="msg err">Si cargás el número de remito, también tenés que ingresar su fecha.</div>';
+      return;
+    }
+
+    const boton = document.getElementById('stock-registrar-ingreso');
+    boton.disabled = true;
+
+    try {
+      const { data: remitoId, error } = await sb.rpc(
+        'registrar_ingreso_remito',
+        {
+          p_proveedor:
+            document.getElementById('stock-ingreso-proveedor').value.trim() || null,
+          p_observaciones:
+            document.getElementById('stock-ingreso-observaciones').value.trim() || null,
+          p_items: items
+        }
+      );
+
+      if (error) throw error;
+
+      if (numeroRemito && fechaRemito) {
+        const { error: errorRemito } = await sb.rpc(
+          'completar_datos_remito',
+          {
+            p_remito_id: remitoId,
+            p_numero_remito: numeroRemito,
+            p_fecha_remito: fechaRemito
+          }
+        );
+
+        if (errorRemito) {
+          throw new Error(
+            'El stock se ingresó correctamente, pero no se pudieron guardar los datos del remito: ' +
+            errorRemito.message
+          );
+        }
+      }
+
+    aviso.innerHTML =
+  '<div class="msg ok">Ingreso de mercadería registrado correctamente.</div>';
+
+// Eliminar el borrador del ingreso que se acaba de registrar.
+localStorage.removeItem('sgv_borrador_ingreso_stock');
+
+document.getElementById('stock-ingreso-items').innerHTML = '';
+document.getElementById('stock-ingreso-proveedor').value = '';
+document.getElementById('stock-ingreso-numero-remito').value = '';
+document.getElementById('stock-ingreso-fecha-remito').value = '';
+document.getElementById('stock-ingreso-observaciones').value = '';
+
+agregarFilaIngresoStock();
+
+await cargarPantallaStock();
+    } catch (error) {
+      aviso.innerHTML =
+        `<div class="msg err">${esc(error.message || 'Ocurrió un error.')}</div>`;
+    } finally {
+      boton.disabled = false;
+    }
+  };
+
+      form.onsubmit = async e => {
+        e.preventDefault();
+        aviso.innerHTML = '';
+
+        const productoId = selector.value;
+        const unidades = Number(cantidad.value);
+        const movimiento = tipo.value;
+        const observacion =
+          document.getElementById('stock-observacion').value.trim();
+
+        if (
+          !productoId ||
+          !Number.isInteger(unidades) ||
+          unidades < (movimiento === 'ajuste' ? 0 : 1)
+        ) {
+          aviso.innerHTML =
+            '<div class="msg err">Revisá el producto y la cantidad.</div>';
+          return;
+        }
+
+        const boton = form.querySelector('[type="submit"]');
+        boton.disabled = true;
+
+        try {
+          const { data, error } = await sb.rpc(
+            'registrar_movimiento_stock',
+            {
+              p_producto_id: Number(productoId),
+              p_tipo: movimiento,
+              p_cantidad: unidades,
+              p_observacion: observacion || null
+            }
+          );
+
+          if (error) {
+            aviso.innerHTML =
+              `<div class="msg err">${esc(error.message)}</div>`;
+            return;
+          }
+
+          if (data === 'sin_cambios') {
+            aviso.innerHTML =
+              '<div class="msg">El stock ya tenía esa cantidad. No se registraron cambios.</div>';
+          } else {
+            aviso.innerHTML =
+              '<div class="msg ok">Movimiento registrado correctamente.</div>';
+          }
+
+          form.reset();
+          await cargarPantallaStock();
+
+        } catch (error) {
+          aviso.innerHTML =
+            `<div class="msg err">${esc(error.message || 'Ocurrió un error.')}</div>`;
+        } finally {
+          boton.disabled = false;
+        }
+      };
+document.getElementById('stock-fecha-dia').onchange =
+  cargarPantallaStock;
+
+document.getElementById('stock-fecha-desde').onchange =
+  cargarPantallaStock;
+
+document.getElementById('stock-fecha-hasta').onchange =
+  cargarPantallaStock;
+
+document.getElementById('stock-filtro-producto').onchange =
+  cargarPantallaStock;
+  document.getElementById('stock-filtro-remito').oninput =
+  cargarPantallaStock;
+
+document.getElementById('stock-filtro-pendientes').onchange =
+  cargarPantallaStock;
+
+document.getElementById('stock-limpiar-filtros').onclick = async () => {
+  document.getElementById('stock-fecha-dia').value = '';
+  document.getElementById('stock-fecha-desde').value = '';
+  document.getElementById('stock-fecha-hasta').value = '';
+  document.getElementById('stock-filtro-producto').value = '';
+  document.getElementById('stock-filtro-remito').value = '';
+document.getElementById('stock-filtro-pendientes').value = '';
+
+  await cargarPantallaStock();
+};
+    await cargarPantallaStock();
+
+recuperarBorradorIngresoStock();
+}
+
+    /* ---------- VENTAS ---------- */
+    const ESTADOS = { pendiente: 'Pendiente', listo: 'Listo', entregado: 'Entregado', anulado: 'Anulado' };
+    const MODAL = { retira: 'Retira el cliente', despacho: 'Se despacha' };
+    const fmtRemito = n => String(n).padStart(8, '0');
+    const fmtFecha = d => d ? new Date(d.length === 10 ? d + 'T00:00:00' : d).toLocaleDateString('es-AR') : '—';
+    const fmtFechaHora = d => d ? new Date(d).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+    let filtroEstadoPill = 'todos';
+  
+
+async function cargarUnidadesSerializadas() {
+  const contenedor =
+    document.getElementById('gestion-unidades-lista');
+
+  contenedor.innerHTML =
+    '<p class="vacio">Cargando unidades...</p>';
+
+  const filtroProducto = document.getElementById(
+    'gestion-unidades-filtro-producto'
+  );
+
+  const { data: productosFiltro, error: errorProductos } =
+    await sb
+      .from('productos')
+      .select('id,nombre,stock')
+      .eq('activo', true)
+      .eq('lleva_serie', true)
+      .order('nombre');
+
+  if (errorProductos) {
+    contenedor.innerHTML =
+      `<div class="msg err">${esc(errorProductos.message)}</div>`;
+    return;
+  }
+
+ const productoSeleccionado =
+  filtroProducto.value ||
+  sessionStorage.getItem('sgv_stock_producto_unidades') ||
+  '';
+
+  filtroProducto.innerHTML =
+    '<option value="">Todos los productos</option>' +
+    productosFiltro.map(p => `
+      <option value="${p.id}">${esc(p.nombre)}</option>
+    `).join('');
+
+  filtroProducto.value = productoSeleccionado;
+
+const filtroEstado = document.getElementById(
+  'gestion-unidades-filtro-estado'
+);
+
+const estadoSeleccionado =
+  filtroEstado.value ||
+  sessionStorage.getItem('sgv_stock_estado_unidades') ||
+  '';
+filtroEstado.value = estadoSeleccionado;
+
+ // CONTADORES DEL PRODUCTO SELECCIONADO
+
+// STOCK REAL
+const productoActual = productoSeleccionado
+  ? productosFiltro.find(
+      p => p.id === Number(productoSeleccionado)
+    )
+  : null;
+
+const stockReal = productoSeleccionado
+  ? Number(productoActual?.stock || 0)
+  : productosFiltro.reduce(
+      (suma, p) => suma + Number(p.stock || 0),
+      0
+    );
+
+// UNIDADES DISPONIBLES CON SUS SERIES INTERNAS
+let consultaIdentificadas = sb
+  .from('stock_unidades_serializadas')
+  .select(`
+  id,
+  codigo_exterior,
+  stock_unidades_series(id)
+`)
+  .in('estado', ['disponible', 'reservada']);
+
+if (productoSeleccionado) {
+  consultaIdentificadas = consultaIdentificadas.eq(
+    'producto_id',
+    Number(productoSeleccionado)
+  );
+}
+
+
+const resultadoIdentificadas =
+  await consultaIdentificadas;
+
+if (resultadoIdentificadas.error) {
+  contenedor.innerHTML =
+    `<div class="msg err">${esc(
+      resultadoIdentificadas.error.message
+    )}</div>`;
+  return;
+}
+
+// CADA UNIDAD FÍSICA CUENTA UNA SOLA VEZ,
+// AUNQUE TENGA VARIOS NÚMEROS INTERNOS.
+const esKit5SGV =
+  Number(productoSeleccionado) === 117;
+
+const total = (resultadoIdentificadas.data || [])
+  .filter(u => {
+    if (esKit5SGV) {
+      return (
+        u.codigo_exterior &&
+        u.stock_unidades_series?.length === 2
+      );
+    }
+
+    return u.stock_unidades_series?.length > 0;
+  })
+  .length;
+
+const pendientes = Math.max(stockReal - total, 0);
+// PRODUCTOS CON SERIALIZACIÓN PENDIENTE
+const productosPendientes = [];
+
+for (const producto of productosFiltro) {
+  const { data: unidades, error: errorUnidades } = await sb
+    .from('stock_unidades_serializadas')
+    .select(`
+      id,
+      codigo_exterior,
+      stock_unidades_series(id)
+    `)
+    .eq('producto_id', producto.id)
+    .in('estado', ['disponible', 'reservada']);
+
+  if (errorUnidades) {
+    contenedor.innerHTML =
+      `<div class="msg err">${esc(errorUnidades.message)}</div>`;
+    return;
+  }
+
+  const identificadas = (unidades || []).filter(u => {
+    if (Number(producto.id) === 117) {
+      return (
+        u.codigo_exterior &&
+        u.stock_unidades_series?.length === 2
+      );
+    }
+
+    return u.stock_unidades_series?.length > 0;
+  }).length;
+
+  const faltantes = Math.max(
+    Number(producto.stock || 0) - identificadas,
+    0
+  );
+
+  if (faltantes > 0) {
+    productosPendientes.push({
+      id: producto.id,
+      nombre: producto.nombre,
+      faltantes
+    });
+  }
+}
+
+  // CONSULTA DE UNIDADES PARA MOSTRAR
+  let consulta = sb
+    .from('stock_unidades_serializadas')
+    .select(`
+      id,
+      producto_id,
+      codigo_exterior,
+      estado,
+      pedido_id,
+      pedido_item_id,
+      creado_en,
+      productos(nombre),
+      stock_unidades_series(
+        id,
+        numero_serie
+      )
+    `)
+    .order('id', { ascending: false })
+    .range(0, 49);
+
+  if (productoSeleccionado) {
+    consulta = consulta.eq(
+      'producto_id',
+      Number(productoSeleccionado)
+    );
+  }
+
+
+  if (estadoSeleccionado) {
+  consulta = consulta.eq(
+    'estado',
+    estadoSeleccionado
+  );
+}
+
+  const { data, error } = await consulta;
+  // OBTENER INFORMACIÓN DE LOS ITEMS DE PEDIDO
+const itemsPedidoIds = [
+  ...new Set(
+    (data || [])
+      .map(u => u.pedido_item_id)
+      .filter(Boolean)
+  )
+];
+
+let itemsPedido = [];
+let itemsPadre = [];
+
+if (itemsPedidoIds.length) {
+  const { data: items, error: errorItems } = await sb
+    .from('pedido_items')
+    .select('id, producto, es_kit, padre_item_id')
+    .in('id', itemsPedidoIds);
+
+  if (errorItems) {
+    contenedor.innerHTML =
+      `<div class="msg err">${esc(errorItems.message)}</div>`;
+    return;
+  }
+
+  itemsPedido = items || [];
+  // OBTENER LOS ITEMS PADRE (KITS)
+const itemsPadreIds = [
+  ...new Set(
+    itemsPedido
+      .map(item => item.padre_item_id)
+      .filter(Boolean)
+  )
+];
+
+if (itemsPadreIds.length) {
+  const { data: padres, error: errorPadres } = await sb
+    .from('pedido_items')
+    .select('id, producto, es_kit')
+    .in('id', itemsPadreIds);
+
+  if (errorPadres) {
+    contenedor.innerHTML =
+      `<div class="msg err">${esc(errorPadres.message)}</div>`;
+    return;
+  }
+
+  itemsPadre = padres || [];
+}
+}
+
+  if (error) {
+    contenedor.innerHTML =
+      `<div class="msg err">${esc(error.message)}</div>`;
+    return;
+  }
+// LISTADO DE PRODUCTOS PENDIENTES
+const panelProductosPendientes = `
+  <div class="panel" style="margin-bottom:12px;">
+    <h3>Productos pendientes de serializar</h3>
+
+    ${
+      productosPendientes.length
+        ? productosPendientes.map(p => `
+            <div class="fila">
+              <div class="dato">
+                <b>${esc(p.nombre)}</b>
+                <small>Pendientes de identificar: ${p.faltantes}</small>
+
+                <button
+                  type="button"
+                  class="btn sec chico stock-ir-producto-pendiente"
+                  data-id="${p.id}">
+                  Ver producto
+                </button>
+              </div>
+            </div>
+          `).join('')
+        : '<p class="vacio">No hay productos pendientes de serializar.</p>'
+    }
+  </div>
+`;
+// ACTIVAR BOTONES DE PRODUCTOS PENDIENTES
+const activarBotonesProductosPendientes = () => {
+  contenedor.querySelectorAll(
+    '.stock-ir-producto-pendiente'
+  ).forEach(btn => {
+    btn.onclick = () => {
+      const id = Number(btn.dataset.id);
+
+      filtroProducto.value = String(id);
+
+      sessionStorage.setItem(
+       'sgv_stock_producto_unidades',
+        String(id)
+      );
+
+      cargarUnidadesSerializadas();
+    };
+  });
+};
+// CONTADORES
+const resumen = `
+  <div class="panel" style="margin-bottom:12px;">
+    <div class="grid-resumen">
+      <div>
+        <small>Stock real</small>
+        <h3>${stockReal}</h3>
+      </div>
+      <div>
+        <small>Con serie</small>
+        <h3>${total}</h3>
+      </div>
+      <div>
+        <small>Pendientes de identificar</small>
+        <h3>${pendientes}</h3>
+      </div>
+      
+    </div>
+  </div>
+`;
+
+  if (!data.length) {
+    contenedor.innerHTML =
+  panelProductosPendientes +
+  resumen +
+  '<p class="vacio">No hay unidades para mostrar con estos filtros.</p>';
+  activarBotonesProductosPendientes();
+    return;
+  }
+  const buscarItemPedido = id =>
+  itemsPedido.find(item => item.id === id);
+
+const buscarItemPadre = id =>
+  itemsPadre.find(item => item.id === id);
+
+  contenedor.innerHTML = panelProductosPendientes + resumen + data.map(unidad => `
+    <div class="fila">
+      <div class="dato">
+        <b>${esc(unidad.productos?.nombre || 'Producto')}</b>
+
+        <small>Unidad: ${unidad.id}</small>
+
+        <small>
+          Código exterior:
+          ${esc(unidad.codigo_exterior || 'Sin identificar')}
+        </small>
+
+        <small>
+          Números internos:
+          ${unidad.stock_unidades_series?.length
+            ? unidad.stock_unidades_series
+                .map(s => esc(s.numero_serie)).join(' · ')
+            : 'Sin identificar'}
+        </small>
+
+        <small>
+          Estado: ${esc(unidad.estado)}
+        </small>
+        ${unidad.pedido_id ? `
+  <small>
+    Pedido: #${unidad.pedido_id}
+  </small>
+` : ''}
+
+${(() => {
+  const item = buscarItemPedido(unidad.pedido_item_id);
+  const padre = item?.padre_item_id
+    ? buscarItemPadre(item.padre_item_id)
+    : null;
+
+  return padre
+    ? `<small>Tipo: Componente del kit ${esc(padre.producto)}</small>`
+    : `<small>Tipo: Producto suelto</small>`;
+})()}
+
+        ${unidad.estado === 'disponible' ? `
+          <button
+            type="button"
+            class="btn sec chico stock-unidad-identificar"
+            data-id="${unidad.id}">
+            Identificar / completar
+          </button>
+        ` : ''}
+      </div>
+    </div>
+  `).join('');
+activarBotonesProductosPendientes();
+  contenedor.querySelectorAll(
+    '.stock-unidad-identificar'
+  ).forEach(btn => {
+    btn.onclick = () => {
+      abrirFormularioIdentificacionUnidad(
+        Number(btn.dataset.id)
+      );
+    };
+  });
+}
+
+ async function abrirFormularioIdentificacionUnidad(id) {
+  const formulario = document.getElementById(
+  'gestion-unidades-formulario'
+);
 
   formulario.style.display = '';
   formulario.innerHTML =
@@ -16449,9 +17329,9 @@ sessionStorage.removeItem('sgv_stock_identificacion_borrador');
 }
 
 async function abrirFormularioStockExistente() {
-  const formulario = document.getElementById(
-    'stock-unidades-formulario'
-  );
+ const formulario = document.getElementById(
+  'gestion-unidades-formulario'
+);
 
   formulario.style.display = '';
   formulario.innerHTML =
@@ -17145,215 +18025,28 @@ if (codigoExterior) {
 }
 }
 
-async function cargarUnidadesSerializadas() {
-  const contenedor =
-    document.getElementById('stock-unidades-lista');
-
-  contenedor.innerHTML =
-    '<p class="vacio">Cargando unidades...</p>';
-
-  const filtroProducto = document.getElementById(
-    'stock-unidades-filtro-producto'
+async function buscarUnidadStock() {
+  const buscador = document.getElementById(
+    'stock-unidades-buscar-serie'
   );
 
-  const { data: productosFiltro, error: errorProductos } =
-    await sb
-      .from('productos')
-      .select('id,nombre,stock')
-      .eq('activo', true)
-      .eq('lleva_serie', true)
-      .order('nombre');
+  const resultados = document.getElementById(
+    'stock-unidades-resultados'
+  );
 
-  if (errorProductos) {
-    contenedor.innerHTML =
-      `<div class="msg err">${esc(errorProductos.message)}</div>`;
+  const texto = buscador.value.trim().toUpperCase();
+
+  if (!texto) {
+    resultados.innerHTML =
+      '<p class="vacio">Ingresá un número de serie o código exterior.</p>';
     return;
   }
 
- const productoSeleccionado =
-  filtroProducto.value ||
-  sessionStorage.getItem(CLAVE_PRODUCTO_UNIDADES) ||
-  '';
+  resultados.innerHTML =
+    '<p class="vacio">Buscando unidades...</p>';
 
-  filtroProducto.innerHTML =
-    '<option value="">Todos los productos</option>' +
-    productosFiltro.map(p => `
-      <option value="${p.id}">${esc(p.nombre)}</option>
-    `).join('');
-
-  filtroProducto.value = productoSeleccionado;
-
- const filtroEstado = document.getElementById(
-  'stock-unidades-filtro-estado'
-);
-
-const estadoSeleccionado =
-  filtroEstado.value ||
-  sessionStorage.getItem(CLAVE_ESTADO_UNIDADES) ||
-  '';
-const buscadorSerie = document.getElementById(
-  'stock-unidades-buscar-serie'
-);
-
-const textoGuardado = sessionStorage.getItem(
-  'stock_unidades_buscar_serie'
-) || '';
-
-if (!buscadorSerie.value && textoGuardado) {
-  buscadorSerie.value = textoGuardado;
-}
-
-const textoBusqueda = buscadorSerie.value
-  .trim()
-  .toUpperCase();
-filtroEstado.value = estadoSeleccionado;
-
- // CONTADORES DEL PRODUCTO SELECCIONADO
-
-// STOCK REAL
-const productoActual = productoSeleccionado
-  ? productosFiltro.find(
-      p => p.id === Number(productoSeleccionado)
-    )
-  : null;
-
-const stockReal = productoSeleccionado
-  ? Number(productoActual?.stock || 0)
-  : productosFiltro.reduce(
-      (suma, p) => suma + Number(p.stock || 0),
-      0
-    );
-
-// UNIDADES DISPONIBLES CON SUS SERIES INTERNAS
-let consultaIdentificadas = sb
-  .from('stock_unidades_serializadas')
-  .select(`
-  id,
-  codigo_exterior,
-  stock_unidades_series(id)
-`)
-  .in('estado', ['disponible', 'reservada']);
-
-if (productoSeleccionado) {
-  consultaIdentificadas = consultaIdentificadas.eq(
-    'producto_id',
-    Number(productoSeleccionado)
-  );
-}
-
-
-const resultadoIdentificadas =
-  await consultaIdentificadas;
-
-if (resultadoIdentificadas.error) {
-  contenedor.innerHTML =
-    `<div class="msg err">${esc(
-      resultadoIdentificadas.error.message
-    )}</div>`;
-  return;
-}
-
-// CADA UNIDAD FÍSICA CUENTA UNA SOLA VEZ,
-// AUNQUE TENGA VARIOS NÚMEROS INTERNOS.
-const esKit5SGV =
-  Number(productoSeleccionado) === 117;
-
-const total = (resultadoIdentificadas.data || [])
-  .filter(u => {
-    if (esKit5SGV) {
-      return (
-        u.codigo_exterior &&
-        u.stock_unidades_series?.length === 2
-      );
-    }
-
-    return u.stock_unidades_series?.length > 0;
-  })
-  .length;
-
-const pendientes = Math.max(stockReal - total, 0);
-// PRODUCTOS CON SERIALIZACIÓN PENDIENTE
-const productosPendientes = [];
-
-for (const producto of productosFiltro) {
-  const { data: unidades, error: errorUnidades } = await sb
-    .from('stock_unidades_serializadas')
-    .select(`
-      id,
-      codigo_exterior,
-      stock_unidades_series(id)
-    `)
-    .eq('producto_id', producto.id)
-    .in('estado', ['disponible', 'reservada']);
-
-  if (errorUnidades) {
-    contenedor.innerHTML =
-      `<div class="msg err">${esc(errorUnidades.message)}</div>`;
-    return;
-  }
-
-  const identificadas = (unidades || []).filter(u => {
-    if (Number(producto.id) === 117) {
-      return (
-        u.codigo_exterior &&
-        u.stock_unidades_series?.length === 2
-      );
-    }
-
-    return u.stock_unidades_series?.length > 0;
-  }).length;
-
-  const faltantes = Math.max(
-    Number(producto.stock || 0) - identificadas,
-    0
-  );
-
-  if (faltantes > 0) {
-    productosPendientes.push({
-      id: producto.id,
-      nombre: producto.nombre,
-      faltantes
-    });
-  }
-}
-
-// BUSCAR POR NÚMERO INTERNO O CÓDIGO EXTERIOR
-let unidadesEncontradasPorSerie = null;
-
-if (textoBusqueda) {
-  const [
-    resultadoSeries,
-    resultadoCodigos
-  ] = await Promise.all([
-    sb
-      .from('stock_unidades_series')
-      .select('unidad_id')
-      .ilike('numero_serie', `%${textoBusqueda}%`),
-
-    sb
-      .from('stock_unidades_serializadas')
-      .select('id')
-      .ilike('codigo_exterior', `%${textoBusqueda}%`)
-  ]);
-
-  if (resultadoSeries.error || resultadoCodigos.error) {
-    contenedor.innerHTML =
-      `<div class="msg err">${esc(
-        resultadoSeries.error?.message ||
-        resultadoCodigos.error?.message
-      )}</div>`;
-    return;
-  }
-
-  unidadesEncontradasPorSerie = [
-    ...new Set([
-      ...(resultadoSeries.data || []).map(s => s.unidad_id),
-      ...(resultadoCodigos.data || []).map(u => u.id)
-    ].filter(Boolean))
-  ];
-}
-  // CONSULTA DE UNIDADES PARA MOSTRAR
-  let consulta = sb
+  // BUSCAR POR CÓDIGO EXTERIOR
+  const { data: porCodigo, error: errorCodigo } = await sb
     .from('stock_unidades_serializadas')
     .select(`
       id,
@@ -17361,7 +18054,6 @@ if (textoBusqueda) {
       codigo_exterior,
       estado,
       pedido_id,
-      pedido_item_id,
       creado_en,
       productos(nombre),
       stock_unidades_series(
@@ -17369,172 +18061,59 @@ if (textoBusqueda) {
         numero_serie
       )
     `)
+    .ilike('codigo_exterior', `%${texto}%`)
     .order('id', { ascending: false })
-    .range(0, 49);
+    .limit(50);
 
-  if (productoSeleccionado) {
-    consulta = consulta.eq(
-      'producto_id',
-      Number(productoSeleccionado)
-    );
-  }
- if (textoBusqueda) {
-  if (unidadesEncontradasPorSerie.length === 0) {
-    contenedor.innerHTML =
-      '<p class="vacio">No se encontraron códigos ni números internos coincidentes.</p>';
+  if (errorCodigo) {
+    resultados.innerHTML =
+      `<div class="msg err">${esc(errorCodigo.message)}</div>`;
     return;
   }
 
-  consulta = consulta.in(
-    'id',
-    unidadesEncontradasPorSerie
-  );
-}
+  // BUSCAR POR NÚMERO DE SERIE INTERNO
+  const { data: porSerie, error: errorSerie } = await sb
+    .from('stock_unidades_serializadas')
+    .select(`
+      id,
+      producto_id,
+      codigo_exterior,
+      estado,
+      pedido_id,
+      creado_en,
+      productos(nombre),
+      stock_unidades_series!inner(
+        id,
+        numero_serie
+      )
+    `)
+    .ilike('stock_unidades_series.numero_serie', `%${texto}%`)
+    .order('id', { ascending: false })
+    .limit(50);
 
-  if (estadoSeleccionado && !textoBusqueda) {
-  consulta = consulta.eq(
-    'estado',
-    estadoSeleccionado
-  );
-}
-
-  const { data, error } = await consulta;
-  // OBTENER INFORMACIÓN DE LOS ITEMS DE PEDIDO
-const itemsPedidoIds = [
-  ...new Set(
-    (data || [])
-      .map(u => u.pedido_item_id)
-      .filter(Boolean)
-  )
-];
-
-let itemsPedido = [];
-let itemsPadre = [];
-
-if (itemsPedidoIds.length) {
-  const { data: items, error: errorItems } = await sb
-    .from('pedido_items')
-    .select('id, producto, es_kit, padre_item_id')
-    .in('id', itemsPedidoIds);
-
-  if (errorItems) {
-    contenedor.innerHTML =
-      `<div class="msg err">${esc(errorItems.message)}</div>`;
+  if (errorSerie) {
+    resultados.innerHTML =
+      `<div class="msg err">${esc(errorSerie.message)}</div>`;
     return;
   }
 
-  itemsPedido = items || [];
-  // OBTENER LOS ITEMS PADRE (KITS)
-const itemsPadreIds = [
-  ...new Set(
-    itemsPedido
-      .map(item => item.padre_item_id)
-      .filter(Boolean)
-  )
-];
+  // UNIFICAR RESULTADOS SIN DUPLICAR UNIDADES
+  const unidades = [
+    ...(porCodigo || []),
+    ...(porSerie || [])
+  ];
 
-if (itemsPadreIds.length) {
-  const { data: padres, error: errorPadres } = await sb
-    .from('pedido_items')
-    .select('id, producto, es_kit')
-    .in('id', itemsPadreIds);
+  const unicas = [
+    ...new Map(unidades.map(u => [u.id, u])).values()
+  ];
 
-  if (errorPadres) {
-    contenedor.innerHTML =
-      `<div class="msg err">${esc(errorPadres.message)}</div>`;
+  if (!unicas.length) {
+    resultados.innerHTML =
+      '<p class="vacio">No se encontraron unidades con esa identificación.</p>';
     return;
   }
 
-  itemsPadre = padres || [];
-}
-}
-
-  if (error) {
-    contenedor.innerHTML =
-      `<div class="msg err">${esc(error.message)}</div>`;
-    return;
-  }
-// LISTADO DE PRODUCTOS PENDIENTES
-const panelProductosPendientes = `
-  <div class="panel" style="margin-bottom:12px;">
-    <h3>Productos pendientes de serializar</h3>
-
-    ${
-      productosPendientes.length
-        ? productosPendientes.map(p => `
-            <div class="fila">
-              <div class="dato">
-                <b>${esc(p.nombre)}</b>
-                <small>Pendientes de identificar: ${p.faltantes}</small>
-
-                <button
-                  type="button"
-                  class="btn sec chico stock-ir-producto-pendiente"
-                  data-id="${p.id}">
-                  Ver producto
-                </button>
-              </div>
-            </div>
-          `).join('')
-        : '<p class="vacio">No hay productos pendientes de serializar.</p>'
-    }
-  </div>
-`;
-// ACTIVAR BOTONES DE PRODUCTOS PENDIENTES
-const activarBotonesProductosPendientes = () => {
-  contenedor.querySelectorAll(
-    '.stock-ir-producto-pendiente'
-  ).forEach(btn => {
-    btn.onclick = () => {
-      const id = Number(btn.dataset.id);
-
-      filtroProducto.value = String(id);
-
-      sessionStorage.setItem(
-        CLAVE_PRODUCTO_UNIDADES,
-        String(id)
-      );
-
-      cargarUnidadesSerializadas();
-    };
-  });
-};
-// CONTADORES
-const resumen = `
-  <div class="panel" style="margin-bottom:12px;">
-    <div class="grid-resumen">
-      <div>
-        <small>Stock real</small>
-        <h3>${stockReal}</h3>
-      </div>
-      <div>
-        <small>Con serie</small>
-        <h3>${total}</h3>
-      </div>
-      <div>
-        <small>Pendientes de identificar</small>
-        <h3>${pendientes}</h3>
-      </div>
-      
-    </div>
-  </div>
-`;
-
-  if (!data.length) {
-    contenedor.innerHTML =
-  panelProductosPendientes +
-  resumen +
-  '<p class="vacio">No hay unidades para mostrar con estos filtros.</p>';
-  activarBotonesProductosPendientes();
-    return;
-  }
-  const buscarItemPedido = id =>
-  itemsPedido.find(item => item.id === id);
-
-const buscarItemPadre = id =>
-  itemsPadre.find(item => item.id === id);
-
-  contenedor.innerHTML = panelProductosPendientes + resumen + data.map(unidad => `
+  resultados.innerHTML = unicas.map(unidad => `
     <div class="fila">
       <div class="dato">
         <b>${esc(unidad.productos?.nombre || 'Producto')}</b>
@@ -17550,29 +18129,18 @@ const buscarItemPadre = id =>
           Números internos:
           ${unidad.stock_unidades_series?.length
             ? unidad.stock_unidades_series
-                .map(s => esc(s.numero_serie)).join(' · ')
+                .map(s => esc(s.numero_serie))
+                .join(' · ')
             : 'Sin identificar'}
         </small>
 
         <small>
           Estado: ${esc(unidad.estado)}
         </small>
+
         ${unidad.pedido_id ? `
-  <small>
-    Pedido: #${unidad.pedido_id}
-  </small>
-` : ''}
-
-${(() => {
-  const item = buscarItemPedido(unidad.pedido_item_id);
-  const padre = item?.padre_item_id
-    ? buscarItemPadre(item.padre_item_id)
-    : null;
-
-  return padre
-    ? `<small>Tipo: Componente del kit ${esc(padre.producto)}</small>`
-    : `<small>Tipo: Producto suelto</small>`;
-})()}
+          <small>Pedido: #${unidad.pedido_id}</small>
+        ` : ''}
 
         ${unidad.estado === 'disponible' ? `
           <button
@@ -17585,600 +18153,244 @@ ${(() => {
       </div>
     </div>
   `).join('');
-activarBotonesProductosPendientes();
-  contenedor.querySelectorAll(
+
+  resultados.querySelectorAll(
     '.stock-unidad-identificar'
   ).forEach(btn => {
     btn.onclick = () => {
-      abrirFormularioIdentificacionUnidad(
-        Number(btn.dataset.id)
-      );
+      // La edición se realiza desde Gestión.
+      vistaGestion().then(() => {
+        vistaGestionUnidades().then(() => {
+          abrirFormularioIdentificacionUnidad(
+            Number(btn.dataset.id)
+          );
+        });
+      });
     };
   });
 }
 
-      async function cargarPantallaStock() {
-        const { data: productos, error } = await sb
-          .from('productos')
-          .select('id,nombre,stock,activo,lleva_serie')
-          .eq('activo', true)
-          .order('nombre');
+let temporizadorSugerenciasUnidades = null;
 
-        if (error) {
-          aviso.innerHTML =
-            `<div class="msg err">${esc(error.message)}</div>`;
-          return;
-        }
-
-        selector.innerHTML = productos.map(p =>
-  `<option
-    value="${p.id}"
-    data-lleva-serie="${p.lleva_serie}">
-    ${esc(p.nombre)} — Stock: ${p.stock}
-  </option>`
-).join('');
-        const itemsIngreso = document.getElementById('stock-ingreso-items');
-
-if (!itemsIngreso.children.length && productos.length) {
-  agregarFilaIngresoStock();
-}
-       const filtroProducto = document.getElementById('stock-filtro-producto');
-
-const productoSeleccionado = filtroProducto.value;
-
-filtroProducto.innerHTML =
-  '<option value="">Todos los productos</option>' +
-  productos.map(p => `
-    <option value="${p.id}">${esc(p.nombre)}</option>
-  `).join('');
-
-filtroProducto.value = productoSeleccionado;
-
-        document.getElementById('stock-lista').innerHTML =
-          productos.length ? productos.map(p => `
-        <div class="fila">
-          <div class="dato"><b>${esc(p.nombre)}</b></div>
-          <div><b>${p.stock}</b> unidades</div>
-        </div>
-      `).join('') : '<p>No hay productos activos.</p>';
-
-        const fechaDia = document.getElementById('stock-fecha-dia').value;
-const fechaDesde = document.getElementById('stock-fecha-desde').value;
-const fechaHasta = document.getElementById('stock-fecha-hasta').value;
-const productoFiltro = document.getElementById('stock-filtro-producto').value;
-const remitoFiltro =
-  document.getElementById('stock-filtro-remito').value.trim();
-
-const estadoRemitoFiltro =
-  document.getElementById('stock-filtro-pendientes').value;
-
-let consultaMovimientos = sb
-  .from('stock_movimientos')
-.select(`
-  *,
-  productos(nombre),
-  stock_remitos${(remitoFiltro || estadoRemitoFiltro) ? '!inner' : ''}(
-    id,
-    numero_remito,
-    fecha_remito,
-    proveedor
-  )
-`)
-  .order('creado_en', { ascending: false });
-
-if (fechaDia) {
-  const inicio = new Date(`${fechaDia}T00:00:00-03:00`).toISOString();
-  const fin = new Date(`${fechaDia}T00:00:00-03:00`);
-  fin.setDate(fin.getDate() + 1);
-
-  consultaMovimientos = consultaMovimientos
-    .gte('creado_en', inicio)
-    .lt('creado_en', fin.toISOString());
-} else {
-  if (fechaDesde) {
-    consultaMovimientos = consultaMovimientos.gte(
-      'creado_en',
-      new Date(`${fechaDesde}T00:00:00-03:00`).toISOString()
-    );
-  }
-
-  if (fechaHasta) {
-    const fin = new Date(`${fechaHasta}T00:00:00-03:00`);
-    fin.setDate(fin.getDate() + 1);
-
-    consultaMovimientos = consultaMovimientos.lt(
-      'creado_en',
-      fin.toISOString()
-    );
-  }
-}
-
-if (productoFiltro) {
-  consultaMovimientos = consultaMovimientos.eq(
-    'producto_id',
-    Number(productoFiltro)
+async function buscarSugerenciasUnidadesStock() {
+  const buscador = document.getElementById(
+    'stock-unidades-buscar-serie'
   );
-}
-if (remitoFiltro) {
-  consultaMovimientos = consultaMovimientos.ilike(
-    'stock_remitos.numero_remito',
-    `%${remitoFiltro}%`
+
+  const sugerencias = document.getElementById(
+    'stock-unidades-sugerencias'
   );
-}
 
-if (estadoRemitoFiltro === 'pendientes') {
-  consultaMovimientos = consultaMovimientos
-    .not('remito_id', 'is', null)
-    .is('stock_remitos.numero_remito', null);
-}
+  const texto = buscador.value.trim().toUpperCase();
 
-if (estadoRemitoFiltro === 'completos') {
-  consultaMovimientos = consultaMovimientos
-    .not('remito_id', 'is', null)
-    .not('stock_remitos.numero_remito', 'is', null);
-}
+  clearTimeout(temporizadorSugerenciasUnidades);
 
-const { data: movimientos, error: errorMov } =
-  await consultaMovimientos.limit(100);
-
-        if (errorMov) {
-          document.getElementById('stock-historial').innerHTML =
-            `<div class="msg err">${esc(errorMov.message)}</div>`;
-          return;
-        }
-
-        document.getElementById('stock-historial').innerHTML =
-  movimientos.length ? movimientos.map(m => `
-    <div class="fila">
-      <div class="dato">
-        <b>${esc(m.productos?.nombre || 'Producto')}</b>
-        <small>${new Date(m.creado_en).toLocaleString('es-AR')}</small>
-<small>${esc(m.observacion || '')}</small>
-
-${m.remito_id ? `
-  <small>
-    <b>Remito:</b>
-    ${esc(m.stock_remitos?.numero_remito || 'Pendiente de completar')}
-  </small>
-  ${m.stock_remitos?.fecha_remito ? `
-    <small>Fecha del remito: ${esc(m.stock_remitos.fecha_remito)}</small>
-  ` : ''}
-  ${m.stock_remitos?.proveedor ? `
-    <small>Proveedor: ${esc(m.stock_remitos.proveedor)}</small>
-  ` : ''}
-  ${!m.stock_remitos?.numero_remito ? `
-  <button
-    type="button"
-    class="btn chico sec stock-completar-remito"
-    data-remito-id="${m.remito_id}"
-    style="margin-top:6px">
-    Completar remito
-  </button>
-` : ''}
-` : ''}
-      </div>
-
-      <div>
-        ${esc(m.tipo)}: ${m.cantidad}<br>
-        <small>${m.stock_anterior} → ${m.stock_nuevo}</small>
-
-        ${m.tipo === 'salida' && m.pedido_id ? `
-          <button
-            type="button"
-            class="btn chico sec stock-ver-presupuesto"
-            data-pedido-id="${m.pedido_id}"
-            style="margin-top:6px">
-            Ver presupuesto
-          </button>
-        ` : ''}
-      </div>
-    </div>
-  `).join('') : '<p>Todavía no hay movimientos registrados.</p>';
-
-document.querySelectorAll('.stock-ver-presupuesto').forEach(btn => {
-  btn.onclick = () => {
-    detallePedido(btn.dataset.pedidoId, volverAlHistorialStock);
-  };
-});
-document.querySelectorAll('.stock-completar-remito').forEach(btn => {
-  btn.onclick = async () => {
-    const numero = prompt('Ingresá el número de remito:');
-    if (numero === null) return;
-
-    const fecha = prompt('Ingresá la fecha del remito (AAAA-MM-DD):');
-    if (fecha === null) return;
-
-   const fechaIngresada = fecha.trim();
-const partesFecha = fechaIngresada.split('-');
-
-const fechaValida =
-  partesFecha.length === 3 &&
-  /^\d{4}-\d{2}-\d{2}$/.test(fechaIngresada) &&
-  (() => {
-    const [anio, mes, dia] = partesFecha.map(Number);
-    const fecha = new Date(anio, mes - 1, dia);
-
-    return (
-      fecha.getFullYear() === anio &&
-      fecha.getMonth() === mes - 1 &&
-      fecha.getDate() === dia
-    );
-  })();
-
-if (!numero.trim() || !fechaValida) {
-  alert('Ingresá un número y una fecha real válida (AAAA-MM-DD).');
-  return;
-}
-
-    btn.disabled = true;
-
-    try {
-      const { error } = await sb.rpc('completar_datos_remito', {
-        p_remito_id: Number(btn.dataset.remitoId),
-        p_numero_remito: numero.trim(),
-        p_fecha_remito: fechaIngresada
-      });
-
-      if (error) throw error;
-
-      alert('Remito completado correctamente.');
-      await cargarPantallaStock();
-
-    } catch (error) {
-      alert(error.message || 'No se pudo completar el remito.');
-      btn.disabled = false;
-    }
-  };
-});
-      }
-
-      tipo.onchange = () => {
-        cantidad.value = '';
-        cantidad.min = tipo.value === 'ajuste' ? '0' : '1';
-        cantidad.placeholder = tipo.value === 'ajuste'
-          ? 'Nuevo stock total'
-          : 'Cantidad de unidades';
-      };
-
-      document.getElementById('stock-registrar-ingreso').onclick =
-  async () => {
-    aviso.innerHTML = '';
-
-    const filas = [
-      ...document.querySelectorAll('.stock-ingreso-fila')
-    ];
-
-    let errorSeries = false;
-
-const items = filas.map(fila => {
-  const productoSelect = fila.querySelector('.stock-ingreso-producto');
-
-  const llevaSerie =
-    productoSelect.selectedOptions[0]?.dataset.llevaSerie === 'true';
-
-  const item = {
-    producto_id: Number(productoSelect.value),
-    cantidad: Number(
-      fila.querySelector('.stock-ingreso-cantidad').value
-    )
-  };
-
-
-const idProducto = Number(item.producto_id);
-const esKitMG22 = [34, 41, 44].includes(idProducto);
-
-if (esKitMG22) {
-  item.unidades = [
-    ...fila.querySelectorAll('.stock-ingreso-unidad')
-  ]
-    .map(unidad => {
-      const input = unidad.querySelector(
-        '.stock-unidad-numero-serie'
-      );
-
-      const valor = input?.value.trim().toUpperCase() || '';
-
-      if (!valor) {
-        return { series: [] };
-      }
-
-      const serie = valor.startsWith('MG22-')
-        ? valor
-        : 'MG22-' + valor;
-
-      return {
-        series: [serie]
-      };
-    });
-
-  if (
-    item.unidades.length > item.cantidad ||
-    item.unidades.some(unidad => unidad.series.length > 1)
-  ) {
-    errorSeries = true;
+  if (texto.length < 2) {
+    sugerencias.innerHTML = '';
+    return;
   }
 
-} else if (llevaSerie) {
-  const prefijos = {
-    68: 'MG31-',
-    55: 'MG22-',
-    57: 'TT18-',
-    56: 'MG33-'
-  };
+  temporizadorSugerenciasUnidades = setTimeout(async () => {
+    const { data: codigos, error: errorCodigos } = await sb
+      .from('stock_unidades_serializadas')
+      .select(`
+        id,
+        codigo_exterior,
+        estado,
+        productos(nombre)
+      `)
+      .ilike('codigo_exterior', `%${texto}%`)
+      .limit(10);
 
-  const idsKit = [116, 117, 118, 119, 120, 139, 140];
-   const esKit = idsKit.includes(idProducto);
-const esProducto37 = Number(idProducto) === 37;
-  item.unidades = [
-    ...fila.querySelectorAll('.stock-ingreso-unidad')
-  ]
-    .map(unidad => {
-      const codigoExterior =
-        unidad.querySelector('.stock-unidad-codigo-exterior')
-          ?.value.trim().toUpperCase() || null;
-
-      const series = [
-        ...unidad.querySelectorAll('.stock-unidad-numero-serie')
-      ]
-        .map(input => {
-          const valor = input.value.trim().toUpperCase();
-
-          if (!valor) return null;
-
-          const prefijo =
-            input.dataset.prefijo || prefijos[item.producto_id];
-
-          if (!prefijo) return valor;
-
-          return prefijo + valor.replace(
-            new RegExp('^' + prefijo, 'i'),
-            ''
-          );
-        })
-        .filter(Boolean);
-
-      return {
-        codigo_exterior: codigoExterior,
-        series
-      };
-    })
-    .filter(unidad =>
-      unidad.codigo_exterior || unidad.series.length > 0
-    );
-
-  if (esKit) {
-    if (
-      item.unidades.length !== item.cantidad ||
-      item.unidades.some(unidad =>
-        !unidad.codigo_exterior ||
-        unidad.series.length !== 2
-      )
-    ) {
-      errorSeries = true;
-    }
-
-   } else if (esProducto37) {
-    if (
-      item.unidades.length !== item.cantidad ||
-      item.unidades.some(unidad =>
-        !unidad.codigo_exterior ||
-        unidad.series.length !== 1
-      )
-    ) {
-      errorSeries = true;
-    }
-
-   } else if (esProducto37) {
-    if (
-      item.unidades.length !== item.cantidad ||
-      item.unidades.some(unidad =>
-        !unidad.codigo_exterior ||
-        unidad.series.length !== 1
-      )
-    ) {
-      errorSeries = true;
-    }
-
-  } else if (
-    [55, 56, 57, 68].includes(idProducto) &&
-    item.unidades.length !== item.cantidad
-  ) {
-    errorSeries = true;
-  }
-}
-
-return item;
-});
-
-
-if (errorSeries) {
-  aviso.innerHTML =
-    '<div class="msg err">Revisá las identificaciones: cada unidad debe tener su código exterior y la cantidad de series internas que corresponda al producto.</div>';
-  return;
-}
-
-
-  if (
-  !items.length ||
-  items.some(item =>
-    !item.producto_id ||
-    !Number.isInteger(item.cantidad) ||
-    item.cantidad <= 0
-  )
-) {
-  aviso.innerHTML =
-    '<div class="msg err">Revisá los productos y las cantidades ingresadas.</div>';
-  return;
-}
-
-    const numeroRemito =
-      document.getElementById('stock-ingreso-numero-remito').value.trim();
-
-    const fechaRemito =
-      document.getElementById('stock-ingreso-fecha-remito').value;
-
-    if (Boolean(numeroRemito) !== Boolean(fechaRemito)) {
-      aviso.innerHTML =
-        '<div class="msg err">Si cargás el número de remito, también tenés que ingresar su fecha.</div>';
+    if (errorCodigos) {
+      sugerencias.innerHTML = '';
       return;
     }
 
-    const boton = document.getElementById('stock-registrar-ingreso');
-    boton.disabled = true;
+    const { data: series, error: errorSeries } = await sb
+      .from('stock_unidades_series')
+      .select(`
+        id,
+        numero_serie,
+        stock_unidades_serializadas!inner(
+          id,
+          codigo_exterior,
+          estado,
+          productos(nombre)
+        )
+      `)
+      .ilike('numero_serie', `%${texto}%`)
+      .limit(10);
 
-    try {
-      const { data: remitoId, error } = await sb.rpc(
-        'registrar_ingreso_remito',
-        {
-          p_proveedor:
-            document.getElementById('stock-ingreso-proveedor').value.trim() || null,
-          p_observaciones:
-            document.getElementById('stock-ingreso-observaciones').value.trim() || null,
-          p_items: items
-        }
-      );
-
-      if (error) throw error;
-
-      if (numeroRemito && fechaRemito) {
-        const { error: errorRemito } = await sb.rpc(
-          'completar_datos_remito',
-          {
-            p_remito_id: remitoId,
-            p_numero_remito: numeroRemito,
-            p_fecha_remito: fechaRemito
-          }
-        );
-
-        if (errorRemito) {
-          throw new Error(
-            'El stock se ingresó correctamente, pero no se pudieron guardar los datos del remito: ' +
-            errorRemito.message
-          );
-        }
-      }
-
-    aviso.innerHTML =
-  '<div class="msg ok">Ingreso de mercadería registrado correctamente.</div>';
-
-// Eliminar el borrador del ingreso que se acaba de registrar.
-localStorage.removeItem('sgv_borrador_ingreso_stock');
-
-document.getElementById('stock-ingreso-items').innerHTML = '';
-document.getElementById('stock-ingreso-proveedor').value = '';
-document.getElementById('stock-ingreso-numero-remito').value = '';
-document.getElementById('stock-ingreso-fecha-remito').value = '';
-document.getElementById('stock-ingreso-observaciones').value = '';
-
-agregarFilaIngresoStock();
-
-await cargarPantallaStock();
-    } catch (error) {
-      aviso.innerHTML =
-        `<div class="msg err">${esc(error.message || 'Ocurrió un error.')}</div>`;
-    } finally {
-      boton.disabled = false;
+    if (errorSeries) {
+      sugerencias.innerHTML = '';
+      return;
     }
-  };
 
-      form.onsubmit = async e => {
-        e.preventDefault();
-        aviso.innerHTML = '';
+    const opciones = [];
 
-        const productoId = selector.value;
-        const unidades = Number(cantidad.value);
-        const movimiento = tipo.value;
-        const observacion =
-          document.getElementById('stock-observacion').value.trim();
+    (codigos || []).forEach(u => {
+      opciones.push({
+        id: u.id,
+        texto: u.codigo_exterior,
+        producto: u.productos?.nombre,
+        estado: u.estado,
+        tipo: 'Código exterior'
+      });
+    });
 
-        if (
-          !productoId ||
-          !Number.isInteger(unidades) ||
-          unidades < (movimiento === 'ajuste' ? 0 : 1)
-        ) {
-          aviso.innerHTML =
-            '<div class="msg err">Revisá el producto y la cantidad.</div>';
-          return;
-        }
+    (series || []).forEach(s => {
+      const unidad = Array.isArray(s.stock_unidades_serializadas)
+        ? s.stock_unidades_serializadas[0]
+        : s.stock_unidades_serializadas;
 
-        const boton = form.querySelector('[type="submit"]');
-        boton.disabled = true;
+      if (unidad) {
+        opciones.push({
+          id: unidad.id,
+          texto: s.numero_serie,
+          producto: unidad.productos?.nombre,
+          estado: unidad.estado,
+          tipo: 'Serie interna'
+        });
+      }
+    });
 
-        try {
-          const { data, error } = await sb.rpc(
-            'registrar_movimiento_stock',
-            {
-              p_producto_id: Number(productoId),
-              p_tipo: movimiento,
-              p_cantidad: unidades,
-              p_observacion: observacion || null
-            }
-          );
+    const unicas = [
+      ...new Map(
+        opciones.map(o => [`${o.id}-${o.texto}`, o])
+      ).values()
+    ];
 
-          if (error) {
-            aviso.innerHTML =
-              `<div class="msg err">${esc(error.message)}</div>`;
-            return;
-          }
+    if (!unicas.length) {
+      sugerencias.innerHTML = '';
+      return;
+    }
 
-          if (data === 'sin_cambios') {
-            aviso.innerHTML =
-              '<div class="msg">El stock ya tenía esa cantidad. No se registraron cambios.</div>';
-          } else {
-            aviso.innerHTML =
-              '<div class="msg ok">Movimiento registrado correctamente.</div>';
-          }
+    sugerencias.innerHTML = `
+      <div style="
+        position:absolute;
+        top:0;
+        left:0;
+        right:0;
+        background:var(--panel,#fff);
+        border:1px solid var(--borde,#ccc);
+        border-radius:8px;
+        box-shadow:0 4px 12px #0002;
+        max-height:260px;
+        overflow-y:auto;
+      ">
+        ${unicas.map((o, i) => `
+          <div
+            class="stock-unidad-sugerencia"
+            data-id="${o.id}"
+            data-texto="${esc(o.texto)}"
+            style="padding:10px;border-bottom:1px solid var(--borde,#ddd);cursor:pointer">
+            <b>${esc(o.texto)}</b>
+            <small style="display:block">
+              ${esc(o.tipo)} · ${esc(o.producto || 'Producto')}
+              · ${esc(o.estado)}
+            </small>
+          </div>
+        `).join('')}
+      </div>
+    `;
 
-          form.reset();
-          await cargarPantallaStock();
-
-        } catch (error) {
-          aviso.innerHTML =
-            `<div class="msg err">${esc(error.message || 'Ocurrió un error.')}</div>`;
-        } finally {
-          boton.disabled = false;
-        }
+    sugerencias.querySelectorAll(
+      '.stock-unidad-sugerencia'
+    ).forEach(opcion => {
+      opcion.onclick = async () => {
+        buscador.value = opcion.dataset.texto;
+        sugerencias.innerHTML = '';
+        await buscarUnidadStock();
       };
-document.getElementById('stock-fecha-dia').onchange =
-  cargarPantallaStock;
-
-document.getElementById('stock-fecha-desde').onchange =
-  cargarPantallaStock;
-
-document.getElementById('stock-fecha-hasta').onchange =
-  cargarPantallaStock;
-
-document.getElementById('stock-filtro-producto').onchange =
-  cargarPantallaStock;
-  document.getElementById('stock-filtro-remito').oninput =
-  cargarPantallaStock;
-
-document.getElementById('stock-filtro-pendientes').onchange =
-  cargarPantallaStock;
-
-document.getElementById('stock-limpiar-filtros').onclick = async () => {
-  document.getElementById('stock-fecha-dia').value = '';
-  document.getElementById('stock-fecha-desde').value = '';
-  document.getElementById('stock-fecha-hasta').value = '';
-  document.getElementById('stock-filtro-producto').value = '';
-  document.getElementById('stock-filtro-remito').value = '';
-document.getElementById('stock-filtro-pendientes').value = '';
-
-  await cargarPantallaStock();
-};
-    await cargarPantallaStock();
-
-recuperarBorradorIngresoStock();
+    });
+  }, 250);
 }
 
-    /* ---------- VENTAS ---------- */
-    const ESTADOS = { pendiente: 'Pendiente', listo: 'Listo', entregado: 'Entregado', anulado: 'Anulado' };
-    const MODAL = { retira: 'Retira el cliente', despacho: 'Se despacha' };
-    const fmtRemito = n => String(n).padStart(8, '0');
-    const fmtFecha = d => d ? new Date(d.length === 10 ? d + 'T00:00:00' : d).toLocaleDateString('es-AR') : '—';
-    const fmtFechaHora = d => d ? new Date(d).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
-    let filtroEstadoPill = 'todos';
-   function vistaGestion() {
+ async function vistaGestionUnidades() {
+  const destino = document.getElementById('gestion-contenido');
+
+  destino.innerHTML = `
+    <div class="panel">
+      <div class="barra">
+        <h3>Identificación de unidades</h3>
+      </div>
+
+      <div class="filtros">
+        <select id="gestion-unidades-filtro-producto">
+          <option value="">Todos los productos</option>
+        </select>
+
+        <select id="gestion-unidades-filtro-estado">
+          <option value="">Todos los estados</option>
+          <option value="disponible">Disponible</option>
+          <option value="vendido">Vendido</option>
+        </select>
+
+        <button class="btn sec" id="gestion-unidades-limpiar">
+          Limpiar filtros
+        </button>
+
+        <button class="btn" id="gestion-unidades-agregar-existentes">
+          Identificar stock existente
+        </button>
+      </div>
+
+      <div id="gestion-unidades-formulario"></div>
+
+      <div id="gestion-unidades-lista">
+        <p class="vacio">Preparando identificación de unidades...</p>
+      </div>
+    </div>
+  `;
+
+  const filtroProducto = document.getElementById(
+    'gestion-unidades-filtro-producto'
+  );
+
+  const filtroEstado = document.getElementById(
+    'gestion-unidades-filtro-estado'
+  );
+
+  filtroProducto.onchange = () => {
+    sessionStorage.setItem(
+      'sgv_stock_producto_unidades',
+      filtroProducto.value
+    );
+
+    cargarUnidadesSerializadas();
+  };
+
+  filtroEstado.onchange = () => {
+    sessionStorage.setItem(
+      'sgv_stock_estado_unidades',
+      filtroEstado.value
+    );
+
+    cargarUnidadesSerializadas();
+  };
+
+  document.getElementById(
+    'gestion-unidades-limpiar'
+  ).onclick = () => {
+    filtroProducto.value = '';
+    filtroEstado.value = '';
+
+    sessionStorage.removeItem('sgv_stock_producto_unidades');
+    sessionStorage.removeItem('sgv_stock_estado_unidades');
+
+    cargarUnidadesSerializadas();
+  };
+
+  document.getElementById(
+    'gestion-unidades-agregar-existentes'
+  ).onclick = () => {
+    abrirFormularioStockExistente();
+  };
+
+  await cargarUnidadesSerializadas();
+}
+    function vistaGestion() {
   const c = document.getElementById('contenido');
 
   c.innerHTML = `
@@ -18204,9 +18416,8 @@ recuperarBorradorIngresoStock();
           Proveedores
         </button>
 
-        <button class="pill-btn" data-gestion="compras">
-          Compras
-        </button>
+       <button class="pill-btn" data-gestion="compras">Compras</button>
+<button class="pill-btn" data-gestion="unidades">Identificación de unidades</button>
       </div>
 
       <div id="gestion-contenido" style="margin-top:15px">
@@ -18226,6 +18437,10 @@ recuperarBorradorIngresoStock();
         await vistaGestionCompras();
         return;
       }
+      if (seccion === 'unidades') {
+  await vistaGestionUnidades();
+  return;
+}
 
       if (seccion === 'proveedores') {
         await vistaGestionProveedores();
@@ -18246,6 +18461,7 @@ if (seccion === 'listas_precios') {
     };
   });
 }
+
 function vistaGestionCompras() {
   const c = document.getElementById('gestion-contenido');
   if (!c) return;

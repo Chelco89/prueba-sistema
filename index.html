@@ -14306,7 +14306,32 @@ let busquedaClienteSerie = '';
   <option value="todos">Todos los números de serie</option>
   <option value="sin-pec">No tiene PEC transferido</option>
 </select>
-    <div id="res-series" class="vacio" style="margin-top:12px">Cargando…</div>
+   <div class="panel" style="margin-top:15px">
+  <h3>Transferencia a PEC</h3>
+
+  <label for="pec-destino-pdf">PEC de destino</label>
+  <input
+    id="pec-destino-pdf"
+    list="lista-pec-transferido"
+    placeholder="Escribí o seleccioná el PEC"
+    style="text-transform:uppercase"
+  >
+
+  <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <label style="display:flex;align-items:center;gap:6px">
+      <input type="checkbox" id="seleccionar-todas-series">
+      Seleccionar todas las series visibles
+    </label>
+
+    <button type="button" class="btn" id="generar-pdf-transferencia">
+      Generar PDF de transferencia
+    </button>
+  </div>
+</div>
+
+<div id="res-series" class="vacio" style="margin-top:12px">
+  Cargando…
+</div>
 <datalist id="lista-pec-transferido"></datalist></div>`;
       let t;
       document.getElementById('b-serie').oninput = e => {
@@ -14326,6 +14351,19 @@ document.getElementById('b-cliente').oninput = e => {
 };
 document.getElementById('filtro-pec-serie').onchange = () => {
   cargarSeries();
+};
+document.getElementById('seleccionar-todas-series').onchange = (e) => {
+  const seleccionadas = document.querySelectorAll(
+    '#res-series .seleccionar-serie-pdf'
+  );
+
+  seleccionadas.forEach(chk => {
+    chk.checked = e.target.checked;
+  });
+};
+
+document.getElementById('generar-pdf-transferencia').onclick = () => {
+  generarPdfTransferencia();
 };
 
 cargarSeries();
@@ -14382,7 +14420,17 @@ res.className = '';
      res.innerHTML = data.length ? data.map(s => `
     <div class="fila item item-serie" data-id="${s.pedidos.id}" style="cursor:pointer">
       <div class="dato">
-        <b class="serie-num">${esc(s.numero_serie)}</b>
+  <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+    <input
+      type="checkbox"
+      class="seleccionar-serie-pdf"
+      data-serie-id="${s.id}"
+      style="width:18px;height:18px"
+    >
+    <small>Incluir en PDF</small>
+  </label>
+
+  <b class="serie-num">${esc(s.numero_serie)}</b>
         <small>${esc(s.pedido_items ? s.pedido_items.producto : '')}</small>
       </div>
       <div class="dato">
@@ -14399,6 +14447,9 @@ style="width:100%;padding:8px;margin-top:5px;text-transform:uppercase;font-weigh
       </div>
     </div>`).join('') : '<p class="vacio">No se encontraron números de serie.</p>';
       res.querySelectorAll('.item-serie').forEach(b => b.onclick = () => detallePedido(b.dataset.id, vistaSeries));
+      res.querySelectorAll('.seleccionar-serie-pdf').forEach(chk => {
+  chk.onclick = e => e.stopPropagation();
+});
       res.querySelectorAll('.inp-pec-serie').forEach(inp => {
   inp.onclick = e => e.stopPropagation();
 
@@ -14417,6 +14468,250 @@ style="width:100%;padding:8px;margin-top:5px;text-transform:uppercase;font-weigh
   };
 });
     }
+
+async function generarPdfTransferencia() {
+  const checks = document.querySelectorAll(
+    '#res-series .seleccionar-serie-pdf:checked'
+  );
+
+  const ids = Array.from(checks).map(chk => chk.dataset.serieId);
+
+  const pec = document.getElementById('pec-destino-pdf')
+    ?.value.trim().toUpperCase();
+
+  if (!ids.length) {
+    alert('Seleccioná al menos una serie para incluir en el PDF.');
+    return;
+  }
+
+  if (!pec) {
+    alert('Ingresá el PEC de destino.');
+    return;
+  }
+
+  // Verificar que jsPDF esté disponible antes de guardar
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    alert('No está disponible la librería para generar el PDF.');
+    return;
+  }
+
+  const boton = document.getElementById('generar-pdf-transferencia');
+  if (boton) boton.disabled = true;
+
+  try {
+    // Obtener los datos de las series seleccionadas
+    const { data: seriesSeleccionadas, error: errorConsulta } = await sb
+      .from('series')
+      .select('id, numero_serie, pedido_items(producto), pedidos!inner(cliente)')
+      .in('id', ids);
+
+    if (errorConsulta) {
+      throw new Error('No se pudieron consultar las series: ' + errorConsulta.message);
+    }
+
+    if (!seriesSeleccionadas || seriesSeleccionadas.length !== ids.length) {
+      throw new Error('No se encontraron todas las series seleccionadas.');
+    }
+
+    // Guardar el PEC en todas las series seleccionadas
+    const { error: errorUpdate } = await sb
+      .from('series')
+      .update({ pec_transferido: pec })
+      .in('id', ids);
+
+    if (errorUpdate) {
+      throw new Error('No se pudo guardar el PEC: ' + errorUpdate.message);
+    }
+
+   // CREAR PDF CON DISEÑO SGV
+
+const { jsPDF } = window.jspdf;
+const doc = new jsPDF({
+  orientation: 'portrait',
+  unit: 'mm',
+  format: 'a4'
+});
+
+const fecha = new Date().toLocaleDateString('es-AR');
+// Cargar logo SGV directamente para jsPDF
+let logoData = null;
+
+try {
+  const respuestaLogo = await fetch(
+    new URL('./logo.png', window.location.href).href,
+    { cache: 'no-store' }
+  );
+
+  if (!respuestaLogo.ok) {
+    throw new Error('No se pudo descargar logo.png');
+  }
+
+  const blobLogo = await respuestaLogo.blob();
+
+  logoData = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+
+    reader.readAsDataURL(blobLogo);
+  });
+
+} catch (e) {
+  console.error('Error cargando logo SGV:', e);
+}
+
+// ENCABEZADO
+doc.setFillColor(21, 101, 184);
+doc.rect(0, 0, 210, 40, 'F');
+
+// Fondo blanco para el logo
+doc.setFillColor(255, 255, 255);
+doc.roundedRect(11, 7, 29, 26, 2, 2, 'F');
+
+if (logoData) {
+  doc.addImage(logoData, 'PNG', 13, 9, 25, 22);
+}
+
+doc.setTextColor(255, 255, 255);
+doc.setFont('helvetica', 'bold');
+doc.setFontSize(17);
+doc.text('DISTRIBUIDORA SGV', 47, 17);
+
+doc.setFontSize(12);
+doc.text('TRANSFERENCIA DE SERIES A PEC', 47, 27);
+
+doc.setFont('helvetica', 'normal');
+doc.setFontSize(8);
+doc.text('COMPROBANTE DE TRANSFERENCIA', 47, 34);
+
+// DATOS DE TRANSFERENCIA
+doc.setTextColor(40, 40, 40);
+doc.setFillColor(242, 246, 250);
+doc.roundedRect(10, 48, 190, 23, 2, 2, 'F');
+
+doc.setFont('helvetica', 'bold');
+doc.setFontSize(10);
+doc.setTextColor(21, 101, 184);
+doc.text('PEC DE DESTINO', 15, 57);
+
+doc.setTextColor(35, 35, 35);
+doc.setFontSize(12);
+doc.text(doc.splitTextToSize(pec, 115), 15, 64);
+
+doc.setFontSize(9);
+doc.setFont('helvetica', 'normal');
+doc.text('Fecha: ' + fecha, 195, 57, { align: 'right' });
+doc.text('Series: ' + seriesSeleccionadas.length, 195, 64, { align: 'right' });
+
+// TABLA
+const xSerie = 10;
+const xProducto = 58;
+const xCliente = 123;
+
+const anchoSerie = 48;
+const anchoProducto = 65;
+const anchoCliente = 77;
+
+let y = 80;
+
+function dibujarEncabezadoTabla() {
+  doc.setFillColor(21, 101, 184);
+  doc.setDrawColor(21, 101, 184);
+
+  doc.rect(xSerie, y, anchoSerie, 10, 'FD');
+  doc.rect(xProducto, y, anchoProducto, 10, 'FD');
+  doc.rect(xCliente, y, anchoCliente, 10, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(255, 255, 255);
+
+  doc.text('N.º DE SERIE', xSerie + 3, y + 6.5);
+  doc.text('PRODUCTO', xProducto + 3, y + 6.5);
+  doc.text('CLIENTE DE VENTA', xCliente + 3, y + 6.5);
+
+  y += 10;
+}
+
+dibujarEncabezadoTabla();
+
+seriesSeleccionadas.forEach((s, index) => {
+  const serie = String(s.numero_serie || '');
+  const producto = String(s.pedido_items?.producto || '');
+  const cliente = String(s.pedidos?.cliente || '');
+
+  const lineasSerie = doc.splitTextToSize(serie, anchoSerie - 6);
+  const lineasProducto = doc.splitTextToSize(producto, anchoProducto - 6);
+  const lineasCliente = doc.splitTextToSize(cliente, anchoCliente - 6);
+
+  const cantidadLineas = Math.max(
+    lineasSerie.length,
+    lineasProducto.length,
+    lineasCliente.length
+  );
+
+  const altoFila = Math.max(11, cantidadLineas * 5 + 5);
+
+  if (y + altoFila > 275) {
+    doc.addPage();
+    y = 20;
+    dibujarEncabezadoTabla();
+  }
+
+  // Filas alternadas
+  if (index % 2 === 0) {
+    doc.setFillColor(245, 248, 252);
+  } else {
+    doc.setFillColor(255, 255, 255);
+  }
+
+  doc.setDrawColor(215, 223, 232);
+
+  doc.rect(xSerie, y, anchoSerie, altoFila, 'FD');
+  doc.rect(xProducto, y, anchoProducto, altoFila, 'FD');
+  doc.rect(xCliente, y, anchoCliente, altoFila, 'FD');
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(40, 40, 40);
+
+  doc.text(lineasSerie, xSerie + 3, y + 7);
+  doc.text(lineasProducto, xProducto + 3, y + 7);
+  doc.text(lineasCliente, xCliente + 3, y + 7);
+
+  y += altoFila;
+});
+
+// PIE DEL DOCUMENTO
+doc.setDrawColor(21, 101, 184);
+doc.setLineWidth(0.5);
+doc.line(10, 285, 200, 285);
+
+doc.setFont('helvetica', 'bold');
+doc.setFontSize(9);
+doc.setTextColor(21, 101, 184);
+doc.text('DISTRIBUIDORA SGV', 105, 291, { align: 'center' });
+
+// DESCARGAR
+const fechaArchivo = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+const pecArchivo = pec.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+doc.save(`transferencia_PEC_${pecArchivo}_${fechaArchivo}.pdf`);
+
+    alert('PEC guardado correctamente y PDF generado.');
+
+    await cargarSeries();
+
+    const seleccionarTodas = document.getElementById('seleccionar-todas-series');
+    if (seleccionarTodas) seleccionarTodas.checked = false;
+
+  } catch (error) {
+    alert(error.message || 'Ocurrió un error al generar la transferencia.');
+  } finally {
+    if (boton) boton.disabled = false;
+  }
+}
 
     /* ---------- PRODUCTOS (lista maestra) ---------- */
     let productosLista = [], errorProductos = null;

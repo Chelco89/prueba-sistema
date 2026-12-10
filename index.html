@@ -23936,8 +23936,8 @@ const total = subtotal === null
               <th>Producto</th>
               <th class="numero">Cantidad</th>
               ${conPrecios ? `
-                <th class="numero">Precio unitario</th>
-                <th class="numero">Descuento</th>
+                <th class="numero">Pr unit</th>
+                <th class="numero">Dcto unit</th>
                 <th class="numero">Total</th>
               ` : ''}
             </tr>
@@ -24537,6 +24537,11 @@ ${p.nota_deposito
 
       const mostrarResumenPrecios = ['ventas', 'admin', 'supervisor'].includes(perfil.rol);
 
+const formatoDineroPedido = new Intl.NumberFormat('es-AR', {
+  style: 'currency',
+  currency: 'ARS'
+});
+
 let resumenPreciosHTML = '';
 
 if (mostrarResumenPrecios) {
@@ -24573,12 +24578,12 @@ if (mostrarResumenPrecios) {
 
     resumenPreciosHTML = `
       <div style="margin-top:16px;padding:12px;border:1px solid #dbe2ea;border-radius:8px">
-        <p><b>Subtotal:</b> ${dinero(subtotal)}</p>
+        <p><b>Subtotal:</b> ${formatoDineroPedido.format(subtotal)}</p>
         ${tipoGlobal !== 'ninguno' ? `
-          <p><b>Descuento global${tipoGlobal === 'porcentaje' ? ` (${valorGlobal}%)` : ''}:</b> -${dinero(descuentoGlobal)}</p>
+          <p><b>Descuento global${tipoGlobal === 'porcentaje' ? ` (${valorGlobal}%)` : ''}:</b> -${formatoDineroPedido.format(descuentoGlobal)}</p>
         ` : ''}
         <h3 style="text-align:right;margin-bottom:0">
-          Total final: ${dinero(totalFinal)}
+          Total final: ${formatoDineroPedido.format(totalFinal)}
         </h3>
       </div>
     `;

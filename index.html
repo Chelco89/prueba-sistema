@@ -9586,71 +9586,108 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
 
     /* ---------- CAJA ---------- */
 
-    async function imprimirComprobanteCaja(cobroId) {
-      // Abrir la ventana directamente desde el clic del usuario.
-      const w = window.open('', '_blank');
+   
+async function imprimirComprobanteCaja(cobroId) {
+  const w = window.open('', '_blank');
 
-      if (!w) {
-        alert('El navegador bloqueó la ventana. Permití las ventanas emergentes para descargar el comprobante.');
-        return;
-      }
+  if (!w) {
+    alert('El navegador bloqueó la ventana. Permití las ventanas emergentes para descargar el comprobante.');
+    return;
+  }
 
-      const { data: cobro, error } = await sb
-        .from('caja_cobros')
-        .select('*')
-        .eq('id', cobroId)
-        .single();
+  const { data: cobro, error } = await sb
+    .from('caja_cobros')
+    .select('*')
+    .eq('id', cobroId)
+    .single();
 
-      if (error || !cobro) {
-        w.close();
-        alert('No se pudo cargar el comprobante.');
-        return;
-      }
+  if (error || !cobro) {
+    w.close();
+    alert('No se pudo cargar el comprobante.');
+    return;
+  }
 
-      const { data: cliente, error: errorCliente } = await sb
-        .from('clientes')
-        .select('nombre')
-        .eq('id', cobro.cliente_id)
-        .single();
+  const { data: cliente, error: errorCliente } = await sb
+    .from('clientes')
+    .select('nombre')
+    .eq('id', cobro.cliente_id)
+    .single();
 
-      const { data: valores, error: errorValores } = await sb
-        .from('caja_cobro_valores')
-        .select('*')
-        .eq('cobro_id', cobroId)
-        .order('id');
+  const { data: valores, error: errorValores } = await sb
+    .from('caja_cobro_valores')
+    .select('*')
+    .eq('cobro_id', cobroId)
+    .order('id');
 
-      if (errorCliente || errorValores) {
-        w.close();
-        alert('No se pudieron cargar todos los datos del comprobante.');
-        return;
-      }
+  const { data: movimientos, error: errorMovimientos } = await sb
+    .from('caja_movimientos')
+    .select('cobro_valor_id, moneda, observaciones')
+    .eq('tipo', 'cobro')
+    .eq('cobro_id', cobroId);
 
-      const dinero = n => Number(n || 0).toLocaleString('es-AR', {
-        style: 'currency',
-        currency: 'ARS'
-      });
+  if (errorCliente || errorValores || errorMovimientos) {
+    w.close();
+    alert('No se pudieron cargar todos los datos del comprobante.');
+    return;
+  }
 
-      const fecha = new Date(cobro.creado_en).toLocaleString('es-AR');
+  const formatoMoneda = (n, moneda) =>
+    new Intl.NumberFormat('es-AR', {
+      style: 'currency',
+      currency: moneda === 'USD' ? 'USD' : 'ARS'
+    }).format(Number(n || 0));
 
-      const filas = (valores || []).map(v => `
+  const fecha = new Date(cobro.creado_en).toLocaleString('es-AR');
+
+  const movimientosPorValor = new Map(
+    (movimientos || []).map(m => [String(m.cobro_valor_id), m])
+  );
+
+  const valoresConMoneda = (valores || []).map(v => {
+    const movimiento = movimientosPorValor.get(String(v.id));
+
+    return {
+      ...v,
+      moneda: movimiento?.moneda || v.moneda || 'ARS',
+      observacionesMovimiento: movimiento?.observaciones || ''
+    };
+  });
+
+  const totales = {};
+
+  valoresConMoneda.forEach(v => {
+    const moneda = v.moneda === 'USD' ? 'USD' : 'ARS';
+    totales[moneda] = (totales[moneda] || 0) + Number(v.importe || 0);
+  });
+
+  const textoTDC = (movimientos || [])
+    .map(m => m.observaciones || '')
+    .join(' ');
+
+  const coincidenciaTDC = textoTDC.match(/TDC:\s*([\d.]+)/i);
+  const tipoCambio = coincidenciaTDC
+    ? Number(coincidenciaTDC[1])
+    : null;
+
+const filas = valoresConMoneda.map(v => `
     <tr>
-      <td>${esc(v.medio_pago)}</td>
-      <td>${esc(v.titular || '—')}</td>
-      <td>${esc(v.banco || '—')}</td>
-      <td>${esc(
-        v.numero_cheque ||
-        v.identificador_echeq ||
-        '—'
-      )}</td>
-      <td>${v.fecha_vencimiento
-          ? esc(v.fecha_vencimiento)
-          : '—'}</td>
-      <td>${dinero(v.importe)}</td>
+      <td>${esc(v.medio_pago)}${v.moneda === 'USD' ? ' (USD)' : ''}</td>
+      <td>${v.titular ? esc(v.titular) : ''}</td>
+      <td>${v.banco ? esc(v.banco) : ''}</td>
+      <td>${esc(v.numero_cheque || v.identificador_echeq || '')}</td>
+      <td>${v.fecha_vencimiento ? esc(v.fecha_vencimiento) : ''}</td>
+      <td>${formatoMoneda(v.importe, v.moneda)}</td>
     </tr>
   `).join('');
 
-      w.document.open();
-      w.document.write(`
+  const totalesHTML = Object.entries(totales).map(([moneda, importe]) => `
+    <div><b>${formatoMoneda(importe, moneda)}</b></div>
+  `).join('');
+
+  const tieneUSD = Number(totales.USD || 0) > 0;
+
+  w.document.open();
+  w.document.write(`
     <!doctype html>
     <html lang="es">
     <head>
@@ -9667,7 +9704,11 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
         h1 { font-size: 22px; margin-bottom: 4px; }
         .sub { color: #555; font-size: 12px; }
         .datos { margin: 24px 0; line-height: 1.8; }
-        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          margin-top: 20px;
+        }
         th, td {
           border: 1px solid #ccc;
           padding: 8px;
@@ -9675,7 +9716,18 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
           overflow-wrap: anywhere;
         }
         th { background: #f1f3f5; }
-        .total { text-align: right; font-size: 19px; margin-top: 24px; }
+        .total {
+          text-align: right;
+          font-size: 19px;
+          margin-top: 24px;
+          line-height: 1.6;
+        }
+        .equivalente {
+          text-align: right;
+          font-size: 13px;
+          margin-top: 8px;
+          color: #555;
+        }
         .nota { margin-top: 28px; color: #555; font-size: 11px; }
         @media print { body { margin: 12mm; } }
       </style>
@@ -9688,10 +9740,9 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
 
       <div class="datos">
         <div><b>Fecha:</b> ${esc(fecha)}</div>
-        <div><b>Cliente:</b> ${esc(cliente?.nombre || '—')}</div>
-        <div><b>Pedido asociado:</b> ${cobro.pedido_id ? '#' + esc(cobro.pedido_id) : 'No especificado'
-        }</div>
-        <div><b>Observaciones:</b> ${esc(cobro.observaciones || '—')}</div>
+        <div><b>Cliente:</b> ${esc(cliente?.nombre || '')}</div>
+        <div><b>Pedido asociado:</b> ${cobro.pedido_id ? '#' + esc(cobro.pedido_id) : 'No especificado'}</div>
+        <div><b>Observaciones:</b> ${esc(cobro.observaciones || '')}</div>
       </div>
 
       <table>
@@ -9702,30 +9753,41 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
             <th>Banco</th>
             <th>Número / identificador</th>
             <th>Vencimiento</th>
-            <th>Importe</th>
+            <th>Importe recibido</th>
           </tr>
         </thead>
         <tbody>${filas}</tbody>
       </table>
 
       <div class="total">
-        <b>Total recibido: ${dinero(cobro.importe_total)}</b>
+        <b>Total recibido</b>
+        ${totalesHTML}
       </div>
+
+      ${tieneUSD ? `
+        <div class="equivalente">
+          ${tipoCambio
+            ? `<div>Tipo de cambio aplicado: ${formatoMoneda(tipoCambio, 'ARS')}</div>`
+            : ''}
+          <div>Equivalente en pesos: ${formatoMoneda(cobro.importe_total, 'ARS')}</div>
+        </div>
+      ` : ''}
 
       <p class="nota">
         Documento interno de Distribuidora SGV.
         No es una factura ni un comprobante fiscal.
-          </p>
-    <\/body>
+      </p>
+    </body>
     </html>
   `);
-      w.document.close();
 
-      setTimeout(() => {
-        w.focus();
-        w.print();
-      }, 400);
-    }
+  w.document.close();
+
+  setTimeout(() => {
+    w.focus();
+    w.print();
+  }, 400);
+}
 
 
     async function vistaCaja() {
@@ -13062,6 +13124,7 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
   const idsCobrosHistorial = (cobros || []).map(x => x.id);
 
   let valoresPorCobroHistorial = {};
+  let movimientosPorCobroHistorial = {};
 
   if (idsCobrosHistorial.length) {
     const { data: valores, error: errorValores } = await sb
@@ -13070,6 +13133,7 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
         id,
         cobro_id,
         medio_pago,
+        moneda,
         importe,
         fecha_transferencia,
         referencia_transferencia
@@ -13082,7 +13146,7 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
       return;
     }
 
-    (valores || []).forEach(v => {
+      (valores || []).forEach(v => {
       const clave = String(v.cobro_id);
 
       if (!valoresPorCobroHistorial[clave]) {
@@ -13090,6 +13154,29 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
       }
 
       valoresPorCobroHistorial[clave].push(v);
+    });
+
+    // Cargar los movimientos de cada cobro para mostrar la moneda recibida.
+    const { data: movimientosCobros, error: errorMovimientosCobros } = await sb
+      .from('caja_movimientos')
+      .select('cobro_id, moneda, medio_pago, importe, observaciones')
+      .eq('tipo', 'cobro')
+      .in('cobro_id', idsCobrosHistorial);
+
+    if (errorMovimientosCobros) {
+      historial.innerHTML =
+        `<div class="msg err">${esc(errorMovimientosCobros.message)}</div>`;
+      return;
+    }
+
+    (movimientosCobros || []).forEach(m => {
+      const clave = String(m.cobro_id);
+
+      if (!movimientosPorCobroHistorial[clave]) {
+        movimientosPorCobroHistorial[clave] = [];
+      }
+
+      movimientosPorCobroHistorial[clave].push(m);
     });
   }
   const nombres = new Map(
@@ -13099,19 +13186,19 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
   historial.className = '';
 
   historial.innerHTML = `
-    <h3>Recibos de cobro</h3>
-    ${cobros?.length ? `
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Recibo</th>
-              <th>Fecha</th>
-              <th>Cliente</th>
-              <th class="num">Importe</th>
-              <th>Comprobante</th>
-            </tr>
-          </thead>
+   <h3>Recibos de cobro</h3>
+${cobros?.length ? `
+  <div style="overflow-x:auto">
+    <table>
+      <thead>
+        <tr>
+          <th>Recibo</th>
+          <th>Fecha</th>
+          <th>Cliente</th>
+          <th class="num">Importe</th>
+          <th>Comprobante</th>
+        </tr>
+      </thead>
           <tbody>
             ${cobros.map(x => `
               <tr>
@@ -13141,7 +13228,19 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
     `).join('')}
 </td>
                 <td>${esc(nombres.get(Number(x.cliente_id)) || 'Cliente')}</td>
-                <td class="num">${dinero(x.importe_total)}</td>
+             <td class="num">
+  <strong>${
+    (() => {
+      const movimientos = movimientosPorCobroHistorial[String(x.id)] || [];
+
+      if (movimientos.length === 1 && movimientos[0].moneda === 'USD') {
+        return dineroUSD(movimientos[0].importe);
+      }
+
+      return dinero(x.importe_total);
+    })()
+  }</strong>
+</td>
                 <td>
                   <button type="button" class="btn sec chico caja-imprimir"
                     data-id="${Number(x.id)}">

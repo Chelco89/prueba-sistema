@@ -24035,75 +24035,7 @@ Producto más comprado: ${
       </div>
 
     </div>
-
-    ${!filtroProducto ? `
-      <h3 style="font-size:17px;margin:26px 0 13px">
-        Productos vendidos
-      </h3>
-
-      <div style="
-        background:#fff;
-        border:1px solid #e5e7eb;
-        border-radius:12px;
-        overflow:hidden
-      ">
-        <div style="
-          display:flex;
-          justify-content:space-between;
-          padding:12px 16px;
-          background:#f8fafc;
-          font-size:12px;
-          font-weight:700;
-          color:#64748b
-        ">
-          <span>PRODUCTO</span>
-          <span>UNIDADES VENDIDAS</span>
-        </div>
-
-        ${
-          filasProductos ||
-          '<div style="padding:16px;color:var(--gris)">No hay productos entregados en este período.</div>'
-        }
-      </div>
-    ` : ''}
-
-    ${!filtroCliente ? `
-      <h3 style="font-size:17px;margin:28px 0 13px">
-        Clientes por importe de compras
-      </h3>
-
-      <div style="
-        background:#fff;
-        border:1px solid #e5e7eb;
-        border-radius:12px;
-        overflow:hidden
-      ">
-        <div style="
-          display:flex;
-          justify-content:space-between;
-          padding:12px 16px;
-          background:#f8fafc;
-          font-size:12px;
-          font-weight:700;
-          color:#64748b
-        ">
-          <span>CLIENTE</span>
-          <span>IMPORTE HISTÓRICO</span>
-        </div>
-
-        ${
-          filasClientes ||
-          '<div style="padding:16px;color:var(--gris)">No hay clientes en este período.</div>'
-        }
-      </div>
-
-      <p style="font-size:12px;color:var(--gris);margin-top:8px">
-        Los importes parciales corresponden a clientes con pedidos
-        entregados cuyos precios históricos no están registrados.
-      </p>
-    ` : ''}
-
-    <h3 style="font-size:17px;margin:28px 0 13px">
+ <h3 style="font-size:17px;margin:28px 0 13px">
       Evolución diaria de ventas
     </h3>
 
@@ -24155,6 +24087,75 @@ Producto más comprado: ${
           : '<div style="color:var(--gris)">No hay importes históricos registrados en este período.</div>'
       }
     </div>
+
+    
+
+    ${!filtroCliente ? `
+      <h3 style="font-size:17px;margin:28px 0 13px">
+        Clientes por importe de compras
+      </h3>
+
+      <div style="
+        background:#fff;
+        border:1px solid #e5e7eb;
+        border-radius:12px;
+        overflow:hidden
+      ">
+        <div style="
+          display:flex;
+          justify-content:space-between;
+          padding:12px 16px;
+          background:#f8fafc;
+          font-size:12px;
+          font-weight:700;
+          color:#64748b
+        ">
+          <span>CLIENTE</span>
+          <span>IMPORTE HISTÓRICO</span>
+        </div>
+
+        ${
+          filasClientes ||
+          '<div style="padding:16px;color:var(--gris)">No hay clientes en este período.</div>'
+        }
+      </div>
+
+      <p style="font-size:12px;color:var(--gris);margin-top:8px">
+        Los importes parciales corresponden a clientes con pedidos
+        entregados cuyos precios históricos no están registrados.
+      </p>
+    ` : ''}
+${!filtroProducto ? `
+      <h3 style="font-size:17px;margin:26px 0 13px">
+        Productos vendidos
+      </h3>
+
+      <div style="
+        background:#fff;
+        border:1px solid #e5e7eb;
+        border-radius:12px;
+        overflow:hidden
+      ">
+        <div style="
+          display:flex;
+          justify-content:space-between;
+          padding:12px 16px;
+          background:#f8fafc;
+          font-size:12px;
+          font-weight:700;
+          color:#64748b
+        ">
+          <span>PRODUCTO</span>
+          <span>UNIDADES VENDIDAS</span>
+        </div>
+
+        ${
+          filasProductos ||
+          '<div style="padding:16px;color:var(--gris)">No hay productos entregados en este período.</div>'
+        }
+      </div>
+    ` : ''}
+   
   `;
 }
 

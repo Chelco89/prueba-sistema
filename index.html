@@ -7960,6 +7960,22 @@ function vistaMenuCuentasCorrientes() {
       }
 
       const cuentas = data || [];
+let ordenCuentas = 'alfabetico';
+
+function ordenarCuentas() {
+  return [...cuentas].sort((a, b) => {
+    if (ordenCuentas === 'deuda') {
+      const diferencia = Number(b.saldo || 0) - Number(a.saldo || 0);
+      if (diferencia !== 0) return diferencia;
+    }
+
+    return (a.cliente || '').localeCompare(
+      b.cliente || '',
+      'es',
+      { sensitivity: 'base' }
+    );
+  });
+}
       const conDeuda = cuentas.filter(x => Number(x.saldo) > 0);
       const totalDeuda = conDeuda.reduce(
         (suma, x) => suma + Number(x.saldo), 0
@@ -7997,6 +8013,14 @@ function vistaMenuCuentasCorrientes() {
           <h2>${cuentas.length}</h2>
         </div>
       </div>
+<div style="display:flex;align-items:center;gap:10px;
+  flex-wrap:wrap;margin:15px 0">
+  <label for="orden-cta-clientes"><strong>Ordenar clientes:</strong></label>
+  <select id="orden-cta-clientes" class="input">
+    <option value="alfabetico" selected>Alfabético (A–Z)</option>
+    <option value="deuda">Mayor deuda</option>
+  </select>
+</div>
 
       <div style="overflow-x:auto">
         <table>
@@ -8011,7 +8035,7 @@ function vistaMenuCuentasCorrientes() {
             </tr>
           </thead>
           <tbody>
-            ${cuentas.length ? cuentas.map(x => `
+           ${cuentas.length ? ordenarCuentas().map(x => `
               <tr>
                 <td>${esc(x.cliente || '')}</td>
                 <td>${x.cuenta_activa ? 'Activa' : 'Inactiva'}</td>
@@ -8048,9 +8072,44 @@ function vistaMenuCuentasCorrientes() {
   vistaMenuCuentasCorrientes();
 };
 
+
       c.querySelectorAll('.cc-ver').forEach(b => {
         b.onclick = () => verCuentaCorriente(Number(b.dataset.id));
       });
+      const selectorOrden = document.getElementById('orden-cta-clientes');
+
+selectorOrden.onchange = () => {
+  ordenCuentas = selectorOrden.value;
+
+  const tbody = c.querySelector('tbody');
+
+  tbody.innerHTML = ordenarCuentas().map(x => `
+    <tr>
+      <td>${esc(x.cliente || '')}</td>
+      <td>${x.cuenta_activa ? 'Activa' : 'Inactiva'}</td>
+      <td class="num">${Number(x.saldo) > 0
+        ? `Debe ${dinero(x.saldo)}`
+        : Number(x.saldo) < 0
+          ? `A favor ${dinero(Math.abs(Number(x.saldo)))}`
+          : 'Al día'
+      }</td>
+      <td>${Number(x.cantidad_cargos || 0)}</td>
+      <td>${x.ultimo_movimiento
+        ? new Date(x.ultimo_movimiento).toLocaleDateString('es-AR')
+        : 'Sin movimientos'}</td>
+      <td>
+        <button class="btn chico cc-ver"
+          data-id="${Number(x.cuenta_corriente_id)}">
+          Ver cuenta
+        </button>
+      </td>
+    </tr>
+  `).join('');
+
+  c.querySelectorAll('.cc-ver').forEach(b => {
+    b.onclick = () => verCuentaCorriente(Number(b.dataset.id));
+  });
+};
     }
 
 async function vistaProveedores(proveedorIdSeleccionado = null) {
@@ -8157,7 +8216,9 @@ const filas = movimientosOrdenados.map(m => {
         <td>${esc(m.comprobante_numero || '')}</td>
         <td>${esc(m.descripcion || '')}</td>
         <td class="num">${m.tipo === 'debe' ? dinero(importe) : ''}</td>
-        <td class="num">${m.tipo === 'haber' ? dinero(importe) : ''}</td>
+       <td class="num" style="color:#c62828;font-weight:600">
+  ${m.tipo === 'haber' ? dinero(importe) : ''}
+</td>
         <td class="num">${dinero(saldo)}</td>
       </tr>
     `;
@@ -8842,7 +8903,7 @@ return `
     <td class="num" style="color:#000;font-weight:600">
   ${esDebe ? dinero(m.importe) : ''}
 </td>
-<td class="num" style="color:${m.tipo === 'pago' ? '#218838' : '#000'};font-weight:600">
+<td class="num" style="color:#c62828;font-weight:600">
   ${esDebe ? '' : dinero(m.importe)}
 </td>
    <td class="num" style="color:#000;font-weight:600">
@@ -8870,116 +8931,258 @@ botonCompartir.onclick = () => {
   botonCompartir.setAttribute('aria-expanded', String(!abierto));
 };
 // FILTRO Y GENERACIÓN DEL PDF
+
 document.getElementById('cc-filtrar').onclick = async () => {
- const desde = document.getElementById('cc-fecha-desde').value;
-const hasta = movimientos && movimientos.length
-  ? new Date(
-      Math.max(...movimientos.map(m => new Date(m.fecha).getTime()))
-    ).toISOString().slice(0, 10)
-  : '';
+  const desde = document.getElementById('cc-fecha-desde').value;
+  const boton = document.getElementById('cc-filtrar');
 
-if (!movimientos || !movimientos.length) {
-  alert('Esta cuenta todavía no tiene movimientos.');
-  return;
-}
-
- const boton = document.getElementById('cc-filtrar');
-boton.disabled = true;
-boton.textContent = 'Generando PDF…';
-
-try {
-  // Volver a cargar la cuenta con las fechas seleccionadas.
-  // Así el PDF se genera con los importes del período correcto.
-  const { data: movimientosActualizados, error } = await sb
-    .from('cuenta_corriente_movimientos')
-    .select('*')
-    .eq('cuenta_corriente_id', id)
-    .order('fecha', { ascending: false });
-
-  if (error) throw error;
-
-  const fechaDesdePDF = desde
-    ? new Date(`${desde}T00:00:00`)
-    : null;
-
-  const fechaHastaPDF = hasta
-    ? new Date(`${hasta}T00:00:00`)
-    : null;
-
-  if (fechaHastaPDF) {
-    fechaHastaPDF.setDate(fechaHastaPDF.getDate() + 1);
+  if (document.getElementById('cc-pdf-vista-previa')) {
+    alert('Primero cerrá la vista previa anterior.');
+    return;
   }
 
-  const movimientosPDF = (movimientosActualizados || []).filter(m => {
-    const fecha = new Date(m.fecha);
-    return (!fechaDesdePDF || fecha >= fechaDesdePDF) &&
-      (!fechaHastaPDF || fecha < fechaHastaPDF);
-  });
+  boton.disabled = true;
+  boton.textContent = 'Generando PDF…';
 
-  const impactoPDF = m => {
-    const importe = Number(m.importe || 0);
-    return ['cargo', 'ajuste_debito'].includes(m.tipo)
-      ? importe
-      : ['pago', 'ajuste_credito'].includes(m.tipo)
-        ? -importe
-        : 0;
-  };
+  try {
+    // Consultar TODOS los movimientos, por páginas.
+    const listaCompleta = [];
+    const tamanoPagina = 1000;
+    let inicio = 0;
 
-  const saldoAnteriorPDF = fechaDesdePDF
-    ? saldoActual - (movimientosActualizados || [])
-        .filter(m => new Date(m.fecha) >= fechaDesdePDF)
-        .reduce((suma, m) => suma + impactoPDF(m), 0)
-    : saldoAcumulado;
+    while (true) {
+      const { data, error } = await sb
+        .from('cuenta_corriente_movimientos')
+        .select('*')
+        .eq('cuenta_corriente_id', id)
+        .order('fecha', { ascending: false })
+        .range(inicio, inicio + tamanoPagina - 1);
 
-  const totalDebitosPDF = movimientosPDF
-    .filter(m => ['cargo', 'ajuste_debito'].includes(m.tipo))
-    .reduce((suma, m) => suma + Number(m.importe || 0), 0);
+      if (error) throw error;
 
-  const totalCreditosPDF = movimientosPDF
-    .filter(m => ['pago', 'ajuste_credito'].includes(m.tipo))
-    .reduce((suma, m) => suma + Number(m.importe || 0), 0);
+      listaCompleta.push(...(data || []));
 
-  const saldoFinalPDF =
-    saldoAnteriorPDF + totalDebitosPDF - totalCreditosPDF;
+      if (!data || data.length < tamanoPagina) break;
 
-  const archivo = await generarPdfResumenCuentaCorriente(
-    cuenta,
-    desde,
-    hasta,
-    saldoAnteriorPDF,
-    totalDebitosPDF,
-    totalCreditosPDF,
-    saldoFinalPDF,
-    movimientosPDF,
-    pedidosPorId
-  );
+      inicio += tamanoPagina;
+    }
 
-  const url = URL.createObjectURL(archivo);
-  const enlace = document.createElement('a');
-  enlace.href = url;
-  enlace.download = archivo.name;
-  document.body.appendChild(enlace);
-  enlace.click();
-  enlace.remove();
+    if (!listaCompleta.length) {
+      alert('Esta cuenta todavía no tiene movimientos.');
+      return;
+    }
 
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+    // Última fecha registrada, solamente para mostrarla en el PDF.
+    const ultimaFecha = new Date(
+      Math.max(...listaCompleta.map(m => new Date(m.fecha).getTime()))
+    );
 
-  await verCuentaCorriente(id, desde, hasta);
+    const hasta = ultimaFecha.toISOString().slice(0, 10);
+
+    // Sin fecha Desde: no se aplica ningún filtro.
+    const fechaDesdePDF = desde
+      ? new Date(`${desde}T00:00:00`)
+      : null;
+
+    const movimientosPDF = fechaDesdePDF
+      ? listaCompleta.filter(m =>
+          new Date(m.fecha) >= fechaDesdePDF
+        )
+      : listaCompleta;
+
+    const impactoPDF = m => {
+      const importe = Number(m.importe || 0);
+
+      return ['cargo', 'ajuste_debito'].includes(m.tipo)
+        ? importe
+        : ['pago', 'ajuste_credito'].includes(m.tipo)
+          ? -importe
+          : 0;
+    };
+
+    const saldoAnteriorPDF = fechaDesdePDF
+      ? listaCompleta
+          .filter(m => new Date(m.fecha) < fechaDesdePDF)
+          .reduce((suma, m) => suma + impactoPDF(m), 0)
+      : 0;
+
+    const totalDebitosPDF = movimientosPDF
+      .filter(m => ['cargo', 'ajuste_debito'].includes(m.tipo))
+      .reduce((suma, m) => suma + Number(m.importe || 0), 0);
+
+    const totalCreditosPDF = movimientosPDF
+      .filter(m => ['pago', 'ajuste_credito'].includes(m.tipo))
+      .reduce((suma, m) => suma + Number(m.importe || 0), 0);
+
+    const saldoFinalPDF =
+      saldoAnteriorPDF + totalDebitosPDF - totalCreditosPDF;
+
+    // Recuperar también los pedidos asociados a todos los movimientos.
+    const pedidosPDF = { ...pedidosPorId };
+
+    const idsPedidosPDF = [...new Set(
+      movimientosPDF
+        .map(m => m.pedido_id)
+        .filter(idPedido => idPedido != null)
+    )];
+
+    for (let i = 0; i < idsPedidosPDF.length; i += 500) {
+      const grupo = idsPedidosPDF.slice(i, i + 500);
+
+      const { data: pedidos, error: errorPedidos } = await sb
+        .from('pedidos')
+        .select('id, numero_remito, cliente')
+        .in('id', grupo);
+
+      if (errorPedidos) throw errorPedidos;
+
+      (pedidos || []).forEach(p => {
+        pedidosPDF[String(p.id)] = p;
+      });
+    }
+
+    const archivo = await generarPdfResumenCuentaCorriente(
+      cuenta,
+      desde,
+      hasta,
+      saldoAnteriorPDF,
+      totalDebitosPDF,
+      totalCreditosPDF,
+      saldoFinalPDF,
+      movimientosPDF,
+      pedidosPDF
+    );
+
+    const url = URL.createObjectURL(archivo);
+
+    const vistaPrevia = document.createElement('div');
+    vistaPrevia.id = 'cc-pdf-vista-previa';
+
+    vistaPrevia.style.cssText = `
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      background: rgba(0,0,0,0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 15px;
+    `;
+
+    vistaPrevia.innerHTML = `
+      <div style="
+        background:white;
+        width:95%;
+        max-width:1200px;
+        height:95%;
+        border-radius:10px;
+        display:flex;
+        flex-direction:column;
+        overflow:hidden;
+      ">
+        <div style="
+          padding:12px 18px;
+          display:flex;
+          align-items:center;
+          justify-content:space-between;
+          gap:10px;
+          border-bottom:1px solid #ddd;
+          flex-wrap:wrap;
+        ">
+          <strong style="color:#1565B8;">
+            Vista previa — Resumen de Cuenta Corriente
+          </strong>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" data-accion="compartir"
+              style="background:#1565B8;color:white;border:0;
+              padding:10px 18px;border-radius:6px;cursor:pointer;">
+              Compartir
+            </button>
+
+            <button type="button" data-accion="descargar"
+              style="background:#16803c;color:white;border:0;
+              padding:10px 18px;border-radius:6px;cursor:pointer;">
+              Descargar
+            </button>
+
+            <button type="button" data-accion="cerrar"
+              style="background:#666;color:white;border:0;
+              padding:10px 18px;border-radius:6px;cursor:pointer;">
+              Cerrar
+            </button>
+          </div>
+        </div>
+
+        <iframe
+          src="${url}"
+          style="width:100%;flex:1;border:0;background:#eee;"
+        ></iframe>
+      </div>
+    `;
+
+    document.body.appendChild(vistaPrevia);
+
+    // Cerrar y liberar la URL de este PDF.
+    vistaPrevia.querySelector('[data-accion="cerrar"]').onclick = () => {
+      vistaPrevia.remove();
+      URL.revokeObjectURL(url);
+    };
+
+    // Descargar sin cerrar la vista previa.
+    vistaPrevia.querySelector('[data-accion="descargar"]').onclick = () => {
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = archivo.name;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+    };
+
+    // Compartir sin cerrar la vista previa.
+    vistaPrevia.querySelector('[data-accion="compartir"]').onclick = async () => {
+      if (
+        navigator.share &&
+        navigator.canShare &&
+        navigator.canShare({ files: [archivo] })
+      ) {
+        try {
+          await navigator.share({
+            files: [archivo],
+            title: 'Resumen de Cuenta Corriente'
+          });
+        } catch (error) {
+          if (error.name !== 'AbortError') {
+            console.error('Error al compartir el PDF:', error);
+            alert('No se pudo compartir el PDF.');
+          }
+        }
+      } else {
+        alert(
+          'Este navegador no permite compartir archivos directamente. Podés utilizar Descargar.'
+        );
+      }
+    };
+
   } catch (error) {
+    console.error('Error al generar el PDF de Cuenta Corriente:', error);
     alert('No se pudo generar el PDF: ' + error.message);
+
   } finally {
     const botonActual = document.getElementById('cc-filtrar');
+
     if (botonActual) {
       botonActual.disabled = false;
-      botonActual.textContent = 'Mostrar resumen';
+      botonActual.textContent = 'Generar PDF';
     }
   }
 };
 
+
 document.getElementById('cc-limpiar-filtro').onclick = () => {
   verCuentaCorriente(id);
 };
-document.getElementById('cc-fecha-desde').value = desde;
+document.getElementById('cc-fecha-desde').value = '';
  document.getElementById('cc-volver').onclick = () => {
   cuentaCorrienteActiva = null;
   guardarEstadoNavegacion();
@@ -9178,13 +9381,14 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
     const precioUnitario = Number(precio.precio_unitario || 0);
     const totalLinea = Number(precio.total_linea);
     const descuentoImporte = Number(precio.descuento_importe || 0);
+    const descuentoUnitario = cantidad > 0
+      ? descuentoImporte / cantidad
+      : 0;
 
     const etiquetaDescuento =
-      precio.descuento_tipo === 'porcentaje'
-        ? `${precio.descuento_valor}%`
-        : precio.descuento_tipo === 'importe'
-          ? dinero(descuentoImporte)
-          : '—';
+      descuentoUnitario > 0
+        ? `-${dinero(descuentoUnitario)}`
+        : '';
 
     subtotal += totalLinea;
 
@@ -9279,7 +9483,7 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
             </tr>
             <tr>
               <th colspan="4" class="num">
-                Descuento global ${etiquetaDescuentoGlobal !== '—'
+                Descuento Total ${etiquetaDescuentoGlobal !== '—'
                   ? `(${esc(etiquetaDescuentoGlobal)})`
                   : ''}
               </th>
@@ -10094,8 +10298,12 @@ async function cargarLibroCaja(moneda) {
       <tr>
         <td>${esc(fecha)}</td>
         <td>${esc(movimiento)}</td>
-        <td>${ingreso ? ingreso.toLocaleString('es-AR', { minimumFractionDigits: 2 }) : '—'}</td>
-        <td>${egreso ? egreso.toLocaleString('es-AR', { minimumFractionDigits: 2 }) : '—'}</td>
+       <td style="color:#16803c;font-weight:600">
+  ${ingreso ? ingreso.toLocaleString('es-AR', { minimumFractionDigits: 2 }) : '—'}
+</td>
+<td style="color:#c62828;font-weight:600">
+  ${egreso ? egreso.toLocaleString('es-AR', { minimumFractionDigits: 2 }) : '—'}
+</td>
         <td>${saldo.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</td>
       </tr>
     `;
@@ -19726,7 +19934,7 @@ document.getElementById('btn-eliminar-proveedor').onclick = async () => {
       </button>
 
       <div class="panel" style="margin-top:15px;padding:12px">
-        <label style="margin-top:0">DESCUENTO GLOBAL DE LA COTIZACIÓN</label>
+        <label style="margin-top:0">DESCUENTO TOTAL DE LA COTIZACIÓN</label>
 
         <select id="cot-descuento-global-tipo">
           <option value="ninguno">Sin descuento global</option>
@@ -19994,6 +20202,26 @@ if (
   const valorDescuentoGlobal = Number(
     document.getElementById('cot-descuento-global-valor').value || 0
   );
+    const hayDescuentoIndividual = filas.some(fila => {
+    const controles = fila.querySelector('.desc-controls');
+    const valor = Number(
+      fila.querySelector('.desc-valor')?.value || 0
+    );
+
+    return controles &&
+      controles.style.display !== 'none' &&
+      valor > 0;
+  });
+
+  const hayDescuentoGlobal =
+    tipoDescuentoGlobal !== 'ninguno' &&
+    valorDescuentoGlobal > 0;
+
+  if (hayDescuentoIndividual && hayDescuentoGlobal) {
+    aviso.innerHTML =
+      '<div class="msg err">No se pueden combinar descuentos por producto con un descuento global. Quitá uno de los dos.</div>';
+    return;
+  }
 
   if (
     !Number.isFinite(valorDescuentoGlobal) ||
@@ -20959,6 +21187,50 @@ if (selectorCotCliente) {
   });
 }
 
+function cotActualizarBloqueoDescuentos() {
+  const tipoGlobal = document.getElementById('cot-descuento-global-tipo');
+  const valorGlobal = document.getElementById('cot-descuento-global-valor');
+
+  if (!tipoGlobal || !valorGlobal) return;
+
+  const filas = [
+    ...document.querySelectorAll('#cot-items .item-form-grid')
+  ];
+
+  const hayDescuentoIndividual = filas.some(fila => {
+    const controles = fila.querySelector('.desc-controls');
+    const valor = Number(
+      fila.querySelector('.desc-valor')?.value || 0
+    );
+
+    return controles &&
+      controles.style.display !== 'none' &&
+      valor > 0;
+  });
+
+  const hayDescuentoGlobal =
+    tipoGlobal.value !== 'ninguno' &&
+    Number(valorGlobal.value || 0) > 0;
+
+  // Si hay descuentos individuales, bloquear el global.
+  tipoGlobal.disabled = hayDescuentoIndividual;
+  valorGlobal.disabled = hayDescuentoIndividual;
+
+  // Si hay descuento global, bloquear los individuales.
+  // Si ambos ya estaban cargados, permitir quitar los individuales.
+  const bloquearIndividuales =
+    hayDescuentoGlobal && !hayDescuentoIndividual;
+
+  filas.forEach(fila => {
+    const boton = fila.querySelector('.desc-toggle');
+    const tipo = fila.querySelector('.desc-tipo');
+    const valor = fila.querySelector('.desc-valor');
+
+    if (boton) boton.disabled = bloquearIndividuales;
+    if (tipo) tipo.disabled = bloquearIndividuales;
+    if (valor) valor.disabled = bloquearIndividuales;
+  });
+}
 
 function cotActualizarPrecioFila(fila) {
   const resumen = fila.querySelector('.precio-resumen');
@@ -21131,8 +21403,8 @@ function cotActualizarPrecioFila(fila) {
   fila.dataset.totalLinea = String(total);
 
   calculo.innerHTML =
-    `<div>Pr Unit: $${formatoDinero(precio)} · ` +
-    `Dcto Unit: ($${formatoDinero(descuentoUnitario)}) · ` +
+    `<div>Precio Unitario: $${formatoDinero(precio)} · ` +
+    `Descuento Unit: ($${formatoDinero(descuentoUnitario)}) · ` +
     `Subtotal: $${formatoDinero(subtotal)} · ` +
     `Total: $${formatoDinero(total)}</div>`;
 }
@@ -21198,7 +21470,10 @@ function cotAgregarItem() {
     </div>
   `;
 
-  const actualizar = () => cotActualizarPrecioFila(fila);
+ const actualizar = () => {
+  cotActualizarPrecioFila(fila);
+  cotActualizarBloqueoDescuentos();
+};
 
   fila.querySelector('.prod').addEventListener('change', () => {
   fila.querySelector('.cot-precio-manual').value = '';
@@ -21227,9 +21502,23 @@ function cotAgregarItem() {
 
   fila.querySelector('.quitar').onclick = () => {
     fila.remove();
+    cotActualizarBloqueoDescuentos();
   };
 
   contenedor.appendChild(fila);
+
+  const tipoGlobal = document.getElementById('cot-descuento-global-tipo');
+  const valorGlobal = document.getElementById('cot-descuento-global-valor');
+
+  if (tipoGlobal) {
+    tipoGlobal.onchange = cotActualizarBloqueoDescuentos;
+  }
+
+  if (valorGlobal) {
+    valorGlobal.oninput = cotActualizarBloqueoDescuentos;
+  }
+
+  cotActualizarBloqueoDescuentos();
 }
       
 
@@ -22152,16 +22441,18 @@ async function detalleCotizacion(id, volver) {
 
   const total = Math.max(0, subtotal - importeGlobal);
 
-  const filas = items.map(i => {
+   const filas = items.map(i => {
     const precio = mapaPrecios.get(String(i.id));
-    const descuento = Number(precio?.descuento_importe || 0);
+    const cantidad = Number(i.cantidad || 0);
+    const descuentoTotal = Number(precio?.descuento_importe || 0);
+    const descuentoUnitario = cantidad > 0
+      ? descuentoTotal / cantidad
+      : 0;
 
     const etiquetaDescuento =
-      precio?.descuento_tipo === 'porcentaje'
-        ? `${precio.descuento_valor}%`
-        : precio?.descuento_tipo === 'importe'
-          ? dinero(descuento)
-          : '—';
+      descuentoUnitario > 0
+        ? `-${dinero(descuentoUnitario)}`
+        : '';
 
     return `
       <tr>
@@ -22174,11 +22465,11 @@ async function detalleCotizacion(id, volver) {
     `;
   }).join('');
 
-  const etiquetaGlobal =
+ const etiquetaGlobal =
     tipoGlobal === 'porcentaje'
-      ? `Descuento global (${valorGlobal}%)`
+      ? `Descuento (${valorGlobal}%)`
       : tipoGlobal === 'importe'
-        ? 'Descuento global'
+        ? 'Descuento'
         : '';
 
   c.innerHTML = `
@@ -22331,16 +22622,18 @@ function plantillaHtmlCotizacion(cot, items, mapaPrecios) {
 
   const numero = String(cot.numero_cotizacion).padStart(6, '0');
 
-  const filas = items.map(i => {
+    const filas = items.map(i => {
     const precio = mapaPrecios.get(String(i.id));
-    const descuento = Number(precio?.descuento_importe || 0);
+    const cantidad = Number(i.cantidad || 0);
+    const descuentoTotal = Number(precio?.descuento_importe || 0);
+    const descuentoUnitario = cantidad > 0
+      ? descuentoTotal / cantidad
+      : 0;
 
     const etiquetaDescuento =
-      precio?.descuento_tipo === 'porcentaje'
-        ? `${precio.descuento_valor}%`
-        : precio?.descuento_tipo === 'importe'
-          ? dinero(descuento)
-          : '—';
+      descuentoUnitario > 0
+        ? `-${dinero(descuentoUnitario)}`
+        : '';
 
     return `
       <tr>
@@ -22370,10 +22663,10 @@ function plantillaHtmlCotizacion(cot, items, mapaPrecios) {
 
   const total = Math.max(0, subtotal - importeGlobal);
 
-  const etiquetaGlobal =
+const etiquetaGlobal =
     tipoGlobal === 'porcentaje'
-      ? `Descuento global (${valorGlobal}%)`
-      : 'Descuento global';
+      ? `Descuento (${valorGlobal}%)`
+      : 'Descuento';
 
   return `
     <!doctype html>
@@ -22423,9 +22716,9 @@ function plantillaHtmlCotizacion(cot, items, mapaPrecios) {
           <thead>
           <tr>
   <th>Producto</th>
-  <th class="numero">Cant</th>
-  <th class="numero">Pr unit</th>
-  <th class="numero">Dcto unit</th>
+  <th class="numero">Cantidad</th>
+  <th class="numero">Precio unitario</th>
+  <th class="numero">Descuento </th>
   <th class="numero">Total</th>
 </tr>
 </thead>
@@ -22436,7 +22729,7 @@ function plantillaHtmlCotizacion(cot, items, mapaPrecios) {
           <p><b>Subtotal:</b> ${dinero(subtotal)}</p>
 
           ${importeGlobal > 0
-            ? `<p><b>${etiquetaGlobal}:</b> - ${dinero(importeGlobal)}</p>`
+            ? `<p><b>${etiquetaGlobal}:</b> ${-dinero(importeGlobal)}</p>`
             : ''}
 
           <h2 class="total-final">
@@ -22739,6 +23032,63 @@ th, td {
           font-size: 10px;
           text-align: center;
         }
+
+        .periodo {
+  font-size: 12px;
+  margin: 12px 0 20px;
+}
+
+.titulo-resumen {
+  color: #1565B8;
+  font-size: 17px;
+  margin: 18px 0 8px;
+  border-bottom: 2px solid #1565B8;
+  padding-bottom: 6px;
+}
+
+.tabla-resumen {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 7px;
+  margin: 8px 0 25px;
+}
+
+.tabla-resumen td {
+  width: 25%;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 13px 9px;
+  vertical-align: middle;
+}
+
+.tabla-resumen span {
+  display: block;
+  color: #475569;
+  font-size: 10px;
+  margin-bottom: 8px;
+}
+
+.tabla-resumen strong {
+  display: block;
+  font-size: 15px;
+  white-space: nowrap;
+  color: #222;
+}
+
+.tabla-resumen .debito {
+  color: #c62828;
+}
+
+.tabla-resumen .credito {
+  color: #16803c;
+}
+
+.tabla-resumen .saldo-final {
+  color: #1565B8;
+  font-size: 17px;
+}
       </style>
     </head>
     <body>
@@ -22748,12 +23098,37 @@ th, td {
 
       <p><strong>Cliente:</strong> ${esc(cuenta.cliente || '')}</p>
 
-<p>
+<p class="periodo">
   <strong>Período:</strong>
-  ${desde ? fecha(desde) : 'Inicio de cuenta'}
+  ${desde ? fecha(desde) : 'TODA LA CUENTA — Desde el inicio'}
   al
   ${fecha(hasta)}
 </p>
+
+<h2 class="titulo-resumen">RESUMEN DE CUENTA</h2>
+
+<table class="tabla-resumen">
+  <tbody>
+    <tr>
+      <td>
+        <span>Saldo anterior</span>
+        <strong>${dinero(saldoAnterior)}</strong>
+      </td>
+      <td>
+        <span>Total débitos</span>
+        <strong class="debito">${dinero(totalDebitos)}</strong>
+      </td>
+      <td>
+        <span>Total créditos</span>
+        <strong class="credito">${dinero(totalCreditos)}</strong>
+      </td>
+      <td>
+        <span>Saldo final</span>
+        <strong class="saldo-final">${dinero(saldoFinal)}</strong>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
       
 
@@ -22785,8 +23160,8 @@ th, td {
   iframe.style.position = 'fixed';
   iframe.style.left = '-10000px';
   iframe.style.top = '0';
-  iframe.style.width = '794px';
-  iframe.style.height = '1123px';
+ iframe.style.width = '1123px';
+iframe.style.height = '794px';
   iframe.style.border = '0';
   document.body.appendChild(iframe);
 
@@ -22801,10 +23176,10 @@ th, td {
     await new Promise(resolve => setTimeout(resolve, 300));
 
     const contenido = iframe.contentDocument.body;
-    iframe.style.height = Math.max(
-      1123,
-      contenido.scrollHeight + 40
-    ) + 'px';
+  iframe.style.height = Math.max(
+  794,
+  contenido.scrollHeight + 40
+) + 'px';
 
     const blob = await html2pdf()
       .set({
@@ -22818,7 +23193,7 @@ th, td {
         jsPDF: {
           unit: 'mm',
           format: 'a4',
-          orientation: 'portrait'
+         orientation: 'landscape'
         },
         pagebreak: { mode: ['css', 'legacy'] }
       })
@@ -22874,10 +23249,10 @@ Total: ${dinero(precio.total_linea)}`;
 
   const total = Math.max(0, subtotal - importeGlobal);
 
-  const etiquetaGlobal =
+const etiquetaGlobal =
     tipoGlobal === 'porcentaje'
-      ? `Descuento global (${valorGlobal}%)`
-      : 'Descuento global';
+      ? `Descuento (${valorGlobal}%)`
+      : 'Descuento';
 
   const mensaje = [
     'DISTRIBUIDORA SGV',
@@ -23872,13 +24247,16 @@ Producto más comprado: ${
           return `<tr>${base}<td colspan="3">Sin precio registrado</td></tr>`;
         }
 
-        const descuento = Number(precio.descuento_importe || 0);
+              const cantidad = Number(i.cantidad || 0);
+        const descuentoTotal = Number(precio.descuento_importe || 0);
+        const descuentoUnitario = cantidad > 0
+          ? descuentoTotal / cantidad
+          : 0;
+
         const etiquetaDescuento =
-          precio.descuento_tipo === 'porcentaje'
-            ? `${precio.descuento_valor}%`
-            : precio.descuento_tipo === 'importe'
-              ? dinero(descuento)
-              : '—';
+          descuentoUnitario > 0
+            ? `-${dinero(descuentoUnitario)}`
+            : '';
 
         return `
       <tr>
@@ -23936,8 +24314,8 @@ const total = subtotal === null
               <th>Producto</th>
               <th class="numero">Cantidad</th>
               ${conPrecios ? `
-                <th class="numero">Pr unit</th>
-                <th class="numero">Dcto unit</th>
+                <th class="numero">Precio unitario</th>
+                <th class="numero">Descuento</th>
                 <th class="numero">Total</th>
               ` : ''}
             </tr>
@@ -23952,10 +24330,10 @@ const total = subtotal === null
       ${subtotal === null ? 'No disponible: faltan precios' : dinero(subtotal)}
     </p>
     ${tipoGlobal !== 'ninguno' && descuentoGlobal !== null ? `
-      <p>
-        Descuento global${tipoGlobal === 'porcentaje' ? ` (${valorGlobal}%)` : ''}:
-        -${dinero(descuentoGlobal)}
-      </p>
+     <p>
+  Descuento ${tipoGlobal === 'porcentaje' ? ` (${valorGlobal}%)` : ''}:
+  -${dinero(descuentoGlobal)}
+</p>
     ` : ''}
     <h2>
       Total final:
@@ -24579,9 +24957,9 @@ if (mostrarResumenPrecios) {
     resumenPreciosHTML = `
       <div style="margin-top:16px;padding:12px;border:1px solid #dbe2ea;border-radius:8px">
         <p><b>Subtotal:</b> ${formatoDineroPedido.format(subtotal)}</p>
-        ${tipoGlobal !== 'ninguno' ? `
-          <p><b>Descuento global${tipoGlobal === 'porcentaje' ? ` (${valorGlobal}%)` : ''}:</b> -${formatoDineroPedido.format(descuentoGlobal)}</p>
-        ` : ''}
+       ${descuentoGlobal > 0 ? `
+  <p><b>Descuento ${tipoGlobal === 'porcentaje' ? ` (${valorGlobal}%)` : ''}:</b> -${formatoDineroPedido.format(descuentoGlobal)}</p>
+` : ''}
         <h3 style="text-align:right;margin-bottom:0">
           Total final: ${formatoDineroPedido.format(totalFinal)}
         </h3>

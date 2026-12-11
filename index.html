@@ -10372,10 +10372,10 @@ async function cargarLibroCaja(moneda) {
         <td>${esc(fecha)}</td>
         <td>${esc(movimiento)}</td>
        <td style="color:#16803c;font-weight:600">
-  ${ingreso ? ingreso.toLocaleString('es-AR', { minimumFractionDigits: 2 }) : '—'}
+  ${ingreso ? ingreso.toLocaleString('es-AR', { minimumFractionDigits: 2 }) : ''}
 </td>
 <td style="color:#c62828;font-weight:600">
-  ${egreso ? egreso.toLocaleString('es-AR', { minimumFractionDigits: 2 }) : '—'}
+  ${egreso ? egreso.toLocaleString('es-AR', { minimumFractionDigits: 2 }) : ''}
 </td>
         <td>${saldo.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</td>
       </tr>
@@ -10473,6 +10473,7 @@ document.getElementById('btn-mostrar-echeqs').addEventListener('click', async ()
 
   if (!document.getElementById('caja-panel-echeqs').hidden) {
     await cargarCarteraCheques('echeq');
+    await cargarHistorialCheques('echeq');
   }
 });
 document.getElementById('btn-mostrar-banco-mega').addEventListener('click', async () => {
@@ -11728,14 +11729,30 @@ async function cargarHistorialBanco(cuentaId, contenedorId, nombreCuenta) {
   <option value="transferencia">Transferencia bancaria</option>
 </select>
         </div>
-        <div style="flex:1;min-width:140px">
-          <label>Importe</label>
-          <input class="caja-importe" type="number"
-            min="0.01" step="0.01" required placeholder="0,00">
-        </div>
-        <button type="button" class="btn sec chico caja-quitar">Quitar</button>
-      </div>
+       <div style="flex:1;min-width:140px">
+  <label>Importe</label>
+  <input class="caja-importe" type="number"
+    min="0.01" step="0.01" required placeholder="0,00">
+</div>
 
+<div class="caja-moneda-contenedor" style="min-width:110px">
+  <label>Moneda</label>
+  <select class="caja-moneda">
+    <option value="ARS">ARS</option>
+    <option value="USD">USD</option>
+  </select>
+</div>
+
+<div class="caja-tipo-cambio-contenedor" hidden style="min-width:140px">
+  <label>Tipo de cambio</label>
+  <input class="caja-tipo-cambio" type="number"
+    min="0.01" step="0.01" placeholder="Pesos por dólar">
+</div>
+<div style="display:flex;align-items:end">
+  <button type="button" class="btn sec chico caja-quitar">
+    Quitar
+  </button>
+</div>
       <div class="caja-datos-valor" hidden style="margin-top:12px">
         <label>Titular / librador del valor</label>
         <input class="caja-titular" maxlength="200"
@@ -11786,6 +11803,10 @@ async function cargarHistorialBanco(cuentaId, contenedorId, nombreCuenta) {
 
         const medio = fila.querySelector('.caja-medio');
         const datos = fila.querySelector('.caja-datos-valor');
+        const monedaContenedor = fila.querySelector('.caja-moneda-contenedor');
+const moneda = fila.querySelector('.caja-moneda');
+const tipoCambioContenedor = fila.querySelector('.caja-tipo-cambio-contenedor');
+const tipoCambio = fila.querySelector('.caja-tipo-cambio');
         const contNumero = fila.querySelector('.caja-numero-contenedor');
         const contEcheq = fila.querySelector('.caja-echeq-contenedor');
         const datosTransferencia = fila.querySelector('.caja-datos-transferencia');
@@ -11795,6 +11816,16 @@ const selectorCuenta = fila.querySelector('.caja-cuenta-destino');
   const esCheque = medio.value === 'cheque';
   const esEcheq = medio.value === 'echeq';
   const esTransferencia = medio.value === 'transferencia';
+  const esEfectivo = medio.value === 'efectivo';
+const esUSD = esEfectivo && moneda.value === 'USD';
+
+monedaContenedor.hidden = !esEfectivo;
+tipoCambioContenedor.hidden = !esUSD;
+tipoCambio.required = esUSD;
+
+if (!esUSD) {
+  tipoCambio.value = '';
+}
 
   datos.hidden = !esCheque && !esEcheq;
   contNumero.hidden = !esCheque;
@@ -11860,7 +11891,8 @@ const selectorCuenta = fila.querySelector('.caja-cuenta-destino');
       '<option value="">No hay cuentas con período abierto</option>';
   }
 }
-        medio.onchange = actualizarCampos;
+       medio.onchange = actualizarCampos;
+moneda.onchange = actualizarCampos;
         fila.querySelector('.caja-quitar').onclick = () => {
           fila.remove();
           actualizarTotalCaja();
@@ -13177,8 +13209,15 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
         const filas = [...valoresContenedor.querySelectorAll('.caja-valor')];
 
         const valores = filas.map(fila => ({
-  medio_pago: fila.querySelector('.caja-medio').value,
-  importe: Number(fila.querySelector('.caja-importe').value),
+medio_pago: fila.querySelector('.caja-medio').value,
+importe: Number(fila.querySelector('.caja-importe').value),
+moneda: fila.querySelector('.caja-medio').value === 'efectivo'
+  ? (fila.querySelector('.caja-moneda')?.value || 'ARS')
+  : 'ARS',
+tipo_cambio: fila.querySelector('.caja-medio').value === 'efectivo' &&
+  fila.querySelector('.caja-moneda')?.value === 'USD'
+    ? Number(fila.querySelector('.caja-tipo-cambio')?.value) || null
+    : null,
   titular: fila.querySelector('.caja-titular').value.trim() || null,
   cuit_titular: fila.querySelector('.caja-cuit').value.trim() || null,
   numero_cuenta_titular:
@@ -13197,10 +13236,21 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
   'Sin referencia',
   observaciones: fila.querySelector('.caja-observaciones-valor').value.trim() || null
 }));
-        if (!valores.length || valores.some(v =>
+    if (!valores.length || valores.some(v =>
   !Number.isFinite(v.importe) || v.importe <= 0
 )) {
   aviso.innerHTML = '<div class="msg err">Ingresá un importe mayor que cero para cada medio de pago.</div>';
+  return;
+}
+
+const tipoCambioInvalido = valores.some(v =>
+  v.moneda === 'USD' &&
+  (!Number.isFinite(v.tipo_cambio) || v.tipo_cambio <= 0)
+);
+
+if (tipoCambioInvalido) {
+  aviso.innerHTML =
+    '<div class="msg err">Para cobrar en USD ingresá un tipo de cambio válido.</div>';
   return;
 }
 

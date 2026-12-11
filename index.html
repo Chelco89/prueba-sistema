@@ -13238,24 +13238,38 @@ ${cobros?.length ? `
   </div>
 
   ${(valoresPorCobroHistorial[String(x.id)] || [])
-    .filter(v => v.medio_pago === 'transferencia')
     .map(v => `
       <div style="margin-top:6px">
-       <strong>Fecha de transferencia:</strong><br>
-        ${v.fecha_transferencia
-          ? new Date(`${v.fecha_transferencia}T00:00:00`).toLocaleDateString('es-AR')
-          : 'Sin fecha'}
-        <br>
-               <small>
-          ${cuentasDestinoPorId[String(v.cuenta_destino_id)]
-            ? '<strong>Cuenta destino:</strong> ' +
-              esc(cuentasDestinoPorId[String(v.cuenta_destino_id)])
-            : ''}
-          ${v.referencia_transferencia
-            ? '<br><strong>Referencia:</strong> ' +
-              esc(v.referencia_transferencia)
-            : ''}
-        </small>
+        <strong>${esc(
+          v.medio_pago === 'transferencia' ? 'Transferencia' :
+          v.medio_pago === 'efectivo' ? 'Efectivo' :
+          v.medio_pago === 'cheque' ? 'Cheque' :
+          v.medio_pago === 'echeq' ? 'E-cheq' :
+          v.medio_pago
+        )}:</strong>
+               ${String(v.moneda || 'ARS').toUpperCase() === 'USD'
+          ? dineroUSD(v.importe)
+          : dinero(v.importe)}
+
+        ${v.medio_pago === 'transferencia' ? `
+          <br>
+          <small>
+            <strong>Fecha de transferencia:</strong><br>
+            ${v.fecha_transferencia
+              ? new Date(`${v.fecha_transferencia}T00:00:00`).toLocaleDateString('es-AR')
+              : 'Sin fecha'}
+
+            ${cuentasDestinoPorId[String(v.cuenta_destino_id)]
+              ? '<br><strong>Cuenta destino:</strong> ' +
+                esc(cuentasDestinoPorId[String(v.cuenta_destino_id)])
+              : ''}
+
+            ${v.referencia_transferencia
+              ? '<br><strong>Referencia:</strong> ' +
+                esc(v.referencia_transferencia)
+              : ''}
+          </small>
+        ` : ''}
       </div>
     `).join('')}
 </td>

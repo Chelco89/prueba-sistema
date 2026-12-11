@@ -9481,15 +9481,14 @@ async function verPresupuestoCuentaCorriente(pedidoId, cuentaId) {
               <th colspan="4" class="num">Subtotal</th>
               <th class="num">${dinero(subtotal)}</th>
             </tr>
-            <tr>
-              <th colspan="4" class="num">
-                Descuento Total ${etiquetaDescuentoGlobal !== '—'
-                  ? `(${esc(etiquetaDescuentoGlobal)})`
-                  : ''}
-              </th>
-              <th class="num">− ${dinero(importeDescuentoGlobal)}</th>
-            </tr>
-            <tr>
+                      ${importeDescuentoGlobal > 0 ? `
+              <tr>
+                <th colspan="4" class="num">
+                  Descuento Total ${esc(etiquetaDescuentoGlobal)}
+                </th>
+                <th class="num">− ${dinero(importeDescuentoGlobal)}</th>
+              </tr>
+            ` : ''}
               <th colspan="4" class="num">Total final${hayPreciosPendientes ? ' parcial' : ''}</th>
               <th class="num">${dinero(totalFinal)}</th>
             </tr>

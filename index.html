@@ -6999,7 +6999,7 @@ const productosConPrecio = productos
   });
 
 listado.innerHTML = productosConPrecio.length
-  ? productosConPrecio.map(p => {
+  ? productosConPrecio.map((p, indice) => {
       const clave = String(p.id);
       const actual = preciosPorProducto.get(clave);
 
@@ -7008,15 +7008,17 @@ listado.innerHTML = productosConPrecio.length
     data-producto-id="${p.id}"
     style="align-items:center">
 
-    <div style="display:flex;flex-direction:column;gap:4px">
-      <button type="button"
-        class="btn sec chico lp-subir"
-        title="Subir producto">▲</button>
-
-      <button type="button"
-        class="btn sec chico lp-bajar"
-        title="Bajar producto">▼</button>
-    </div>
+   <div class="dato" style="width:75px;flex:0 0 75px">
+  <label>Posición</label>
+  <input
+    type="number"
+    class="lp-posicion"
+    min="1"
+    step="1"
+    value="${indice + 1}"
+    style="width:65px"
+  >
+</div>
 
     <div class="dato" style="flex:2">
       <b>${esc(p.nombre)}</b>
@@ -7050,27 +7052,34 @@ listado.innerHTML = productosConPrecio.length
   : '<p class="vacio">Esta lista todavía no tiene productos con precios.</p>';
 
       cargando.textContent = '';
-      // Ordenar productos de la lista
-listado.querySelectorAll('.lp-subir').forEach(b => {
-  b.onclick = () => {
-    const fila = b.closest('.lp-fila-orden');
-    const anterior = fila.previousElementSibling;
+ // Cambiar directamente la posición de un producto.
+listado.addEventListener('change', e => {
+  if (!e.target.matches('.lp-posicion')) return;
 
-    if (anterior) {
-      listado.insertBefore(fila, anterior);
-    }
-  };
-});
+  const input = e.target;
+  const fila = input.closest('.lp-fila-orden');
+  const filas = [...listado.querySelectorAll('.lp-fila-orden')];
 
-listado.querySelectorAll('.lp-bajar').forEach(b => {
-  b.onclick = () => {
-    const fila = b.closest('.lp-fila-orden');
-    const siguiente = fila.nextElementSibling;
+  let posicion = Number(input.value);
 
-    if (siguiente) {
-      listado.insertBefore(siguiente, fila);
-    }
-  };
+  if (!Number.isInteger(posicion) || posicion < 1) {
+    posicion = filas.indexOf(fila) + 1;
+  }
+
+  posicion = Math.min(posicion, filas.length);
+
+  const otras = filas.filter(f => f !== fila);
+
+  if (posicion > otras.length) {
+    listado.appendChild(fila);
+  } else {
+    listado.insertBefore(fila, otras[posicion - 1]);
+  }
+
+  // Actualizar los números de posición.
+  listado.querySelectorAll('.lp-fila-orden').forEach((f, i) => {
+    f.querySelector('.lp-posicion').value = i + 1;
+  });
 });
       formulario.hidden = false;
       const botonAgregar = document.getElementById('lp-agregar-producto');
@@ -7125,8 +7134,22 @@ confirmarAgregar.onclick = () => {
     return;
   }
 
-  listado.insertAdjacentHTML('beforeend', `
-    <div class="fila">
+  const nuevaPosicion =
+  listado.querySelectorAll('.lp-fila-orden').length + 1;
+
+listado.insertAdjacentHTML('beforeend', `
+    <div class="fila lp-fila-orden">
+      <div class="dato" style="width:75px;flex:0 0 75px">
+        <label>Posición</label>
+        <input
+          type="number"
+          class="lp-posicion"
+          min="1"
+          step="1"
+          value="${nuevaPosicion}"
+          style="width:65px"
+        >
+      </div>
       <div class="dato">
         <b>${esc(producto.nombre)}</b>
         <small>Nuevo producto</small>
@@ -7253,6 +7276,57 @@ listado.addEventListener('click', e => {
           return;
         }
 
+        // Detectar modificaciones de precios y productos nuevos.
+const cambiosPrecio = entradas.map(input => {
+  const original = input.dataset.original ?? '';
+  const nuevo = Number(input.value);
+  const productoId = Number(input.dataset.productoId);
+  const producto = productos.find(p => p.id === productoId);
+
+  if (original === '') {
+    return {
+      nombre: producto?.nombre || 'Producto nuevo',
+      detalle: 'Nuevo precio: ' +
+        nuevo.toLocaleString('es-AR', {
+          style: 'currency',
+          currency: 'ARS'
+        })
+    };
+  }
+
+  if (Number(original) !== nuevo) {
+    return {
+      nombre: producto?.nombre || 'Producto',
+      detalle:
+        'Antes: ' +
+        Number(original).toLocaleString('es-AR', {
+          style: 'currency',
+          currency: 'ARS'
+        }) +
+        ' → Ahora: ' +
+        nuevo.toLocaleString('es-AR', {
+          style: 'currency',
+          currency: 'ARS'
+        })
+    };
+  }
+
+  return null;
+}).filter(Boolean);
+
+if (cambiosPrecio.length) {
+  const detalle = cambiosPrecio.map(c =>
+    `• ${c.nombre}\n  ${c.detalle}`
+  ).join('\n\n');
+
+  const confirmar = confirm(
+    'VAS A MODIFICAR PRECIOS EN LA LISTA "' + nombre + '".\n\n' +
+    detalle +
+    '\n\n¿Estás seguro de que querés guardar estas modificaciones?'
+  );
+
+  if (!confirmar) return;
+}
        const filas = entradas.map((input, indice) => ({
   lista_precio_id: Number(id),
   producto_id: Number(input.dataset.productoId),

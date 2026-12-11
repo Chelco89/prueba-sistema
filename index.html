@@ -14659,7 +14659,7 @@ cargarSeries();
     }
     async function cargarSeries() {
       const res = document.getElementById('res-series'); if (!res) return;
-      let q = sb.from('series').select('id, numero_serie, creado_en, pec_transferido, pedido_items(producto), pedidos!inner(id, numero_remito, cliente, estado, fecha_entregado, enargas_transferido)')
+     let q = sb.from('series').select('id, numero_serie, descripcion_entrega, creado_en, pec_transferido, pedido_items(producto), pedidos!inner(id, numero_remito, cliente, estado, fecha_entregado, enargas_transferido)')
         .order('creado_en', { ascending: false }).limit(200);
       if (busquedaSerie.trim()) q = q.ilike('numero_serie', `%${busquedaSerie.trim()}%`);
  if (busquedaClienteSerie.trim()) {
@@ -14720,7 +14720,7 @@ res.className = '';
   </label>
 
   <b class="serie-num">${esc(s.numero_serie)}</b>
-        <small>${esc(s.pedido_items ? s.pedido_items.producto : '')}</small>
+       <small>${esc(s.descripcion_entrega || (s.pedido_items ? s.pedido_items.producto : ''))}</small>
       </div>
       <div class="dato">
         <b style="text-transform:uppercase">${esc(s.pedidos.cliente)}</b>
@@ -24227,14 +24227,10 @@ Producto más comprado: ${
       });
 
       const filas = (conPrecios) => items.map(i => {
-        const serie = i.series?.length
-          ? `<small>N.º de serie: ${i.series.map(s => esc(s.numero_serie)).join(', ')}</small>`
-          : '';
-
-        const base = `
-      <td>${esc(i.producto)}${serie}</td>
-      <td class="numero">${esc(i.cantidad)}</td>
-    `;
+       const base = `
+  <td>${esc(i.producto)}</td>
+  <td class="numero">${esc(i.cantidad)}</td>
+`;
 
         if (!conPrecios) {
           return `<tr>${base}</tr>`;
@@ -24268,6 +24264,23 @@ Producto más comprado: ${
       }).join('');
 
       const logo = new URL('logo.png', document.baseURI).href;
+      // Números de serie al final, solamente para pedidos entregados.
+const numerosSerie = p.estado === 'entregado'
+  ? items.flatMap(i =>
+      (i.series || [])
+        .map(s => s.numero_serie)
+        .filter(Boolean)
+    )
+  : [];
+
+const bloqueSeries = numerosSerie.length
+  ? `
+    <div class="series-final">
+      <b>N° DE SERIE:</b>
+      <p>${numerosSerie.map(n => esc(n)).join(' - ')}</p>
+    </div>
+  `
+  : '';
 
       const documentos = incluirPrecios.map((conPrecios, indice) => {
         const hayPreciosFaltantes = conPrecios &&
@@ -24347,6 +24360,7 @@ const total = subtotal === null
 ${p.nota_deposito
             ? `<p><b>Nota de depósito:</b> ${esc(p.nota_deposito)}</p>`
             : ''}
+            ${bloqueSeries}
       </section>
     `;
       }).join('');
@@ -24372,6 +24386,19 @@ ${p.nota_deposito
         .total { text-align:right; margin-top:24px; font-size:18px; }
         .copia:not(:last-child) { page-break-after:always; break-after:page; }
         @media print { body { margin:12mm; } }
+        .series-final {
+  margin-top: 28px;
+  padding-top: 12px;
+  border-top: 1px solid #ccc;
+  font-size: 13px;
+}
+
+.series-final p {
+  margin-top: 8px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+        
       </style>
     </head>
     <body>${documentos}</\u0062ody>

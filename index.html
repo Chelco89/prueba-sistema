@@ -13125,6 +13125,7 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
 
   let valoresPorCobroHistorial = {};
   let movimientosPorCobroHistorial = {};
+  let cuentasDestinoPorId = {};
 
   if (idsCobrosHistorial.length) {
     const { data: valores, error: errorValores } = await sb
@@ -13135,8 +13136,9 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
         medio_pago,
         moneda,
         importe,
-        fecha_transferencia,
-        referencia_transferencia
+             fecha_transferencia,
+        referencia_transferencia,
+        cuenta_destino_id
       `)
       .in('cobro_id', idsCobrosHistorial);
 
@@ -13145,7 +13147,33 @@ const importe = importeTexto === '' ? null : Number(importeTexto);
         `<div class="msg err">${esc(errorValores.message)}</div>`;
       return;
     }
+    const idsCuentasDestino = [
+      ...new Set(
+        (valores || [])
+          .map(v => v.cuenta_destino_id)
+          .filter(Boolean)
+      )
+    ];
 
+   
+
+    if (idsCuentasDestino.length) {
+      const { data: cuentas, error: errorCuentas } = await sb
+        .from('bancos_cuentas')
+        .select('id, banco, nombre_cuenta')
+        .in('id', idsCuentasDestino);
+
+      if (errorCuentas) {
+        historial.innerHTML =
+          `<div class="msg err">${esc(errorCuentas.message)}</div>`;
+        return;
+      }
+
+      (cuentas || []).forEach(c => {
+        cuentasDestinoPorId[String(c.id)] =
+          [c.banco, c.nombre_cuenta].filter(Boolean).join(' · ');
+      });
+    }
       (valores || []).forEach(v => {
       const clave = String(v.cobro_id);
 
@@ -13218,10 +13246,14 @@ ${cobros?.length ? `
           ? new Date(`${v.fecha_transferencia}T00:00:00`).toLocaleDateString('es-AR')
           : 'Sin fecha'}
         <br>
-        <small>
-          ${dinero(v.importe)}
+               <small>
+          ${cuentasDestinoPorId[String(v.cuenta_destino_id)]
+            ? '<strong>Cuenta destino:</strong> ' +
+              esc(cuentasDestinoPorId[String(v.cuenta_destino_id)])
+            : ''}
           ${v.referencia_transferencia
-            ? ' · ' + esc(v.referencia_transferencia)
+            ? '<br><strong>Referencia:</strong> ' +
+              esc(v.referencia_transferencia)
             : ''}
         </small>
       </div>

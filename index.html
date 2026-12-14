@@ -22777,15 +22777,23 @@ async function detalleCotizacion(id, volver) {
    const filas = items.map(i => {
     const precio = mapaPrecios.get(String(i.id));
     const cantidad = Number(i.cantidad || 0);
-    const descuentoTotal = Number(precio?.descuento_importe || 0);
-    const descuentoUnitario = cantidad > 0
-      ? descuentoTotal / cantidad
-      : 0;
+  
+const tipoDescuento = precio?.descuento_tipo || 'ninguno';
 
-    const etiquetaDescuento =
-      descuentoUnitario > 0
-        ? `-${dinero(descuentoUnitario)}`
-        : '';
+const descuentoTotal = Number(precio?.descuento_importe || 0);
+const descuentoUnitario = cantidad > 0
+  ? descuentoTotal / cantidad
+  : 0;
+
+const descuentoValor = Number(precio?.descuento_valor || 0);
+
+const etiquetaDescuento =
+  tipoDescuento === 'porcentaje' && descuentoValor > 0
+    ? `${descuentoValor}%`
+    : tipoDescuento === 'importe' && descuentoUnitario > 0
+      ? `-${dinero(descuentoUnitario)}`
+      : '';
+
 
     return `
       <tr>

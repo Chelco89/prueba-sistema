@@ -12165,7 +12165,7 @@ const nombres = new Map(
                   '—'
                 )}</td>
                 <td>${esc(v.fecha_lista || '—')}</td>
-                <td class="num">${dinero(v.importe)}</td>
+                <td class="num"><strong>${dinero(v.importe)}<strong></td>
                 <td>${esc(v.estado)}</td>
                 <td>
   ${v.origen === 'normal'
@@ -12829,7 +12829,7 @@ return `
 <td>${esc(v.banco || '—')}</td>
     <td>${esc(v.numero_cheque || v.identificador_echeq || '—')}</td>
     <td>${formatoFecha(fechaCobro)}</td>
-    <td class="num">${dinero(v.importe)}</td>
+   <td class="num"><strong>${dinero(v.importe)}</strong></td>
     <td>${esc(v.estado)}</td>
     <td>
                   ${
@@ -13905,6 +13905,48 @@ if (!errorStockSeries) {
   });
 }
 
+// Resolver automáticamente la serie completa del REGULADOR DE 4TA.
+const resolverSerieRegulador4ta = (itemId, numero) => {
+  const item = items.find(i => String(i.id) === String(itemId));
+
+  if (!item || !/REGULADOR.*4TA/.test(
+    item.producto.trim().toUpperCase()
+  )) return null;
+
+  const producto = productosLista.find(
+    x => x.nombre.trim().toUpperCase() ===
+         item.producto.trim().toUpperCase()
+  );
+
+  if (!producto) return null;
+
+  const disponibles =
+    seriesDisponiblesPorProducto[String(producto.id)] || [];
+
+  const buscado = numero.trim().toUpperCase();
+
+  const exacta = disponibles.find(
+    s => s.trim().toUpperCase() === buscado
+  );
+
+  if (exacta) return { numero: exacta };
+
+  const coincidencias = disponibles.filter(
+    s => s.trim().toUpperCase().endsWith('-' + buscado)
+  );
+
+  if (coincidencias.length === 1) {
+    return { numero: coincidencias[0] };
+  }
+
+  if (coincidencias.length > 1) {
+    return { ambigua: true, coincidencias };
+  }
+
+  return null;
+};
+
+
       const filas = editando
         ? `<tr><td><div style="display:grid;grid-template-columns:1fr 80px 36px;gap:8px;font-size:12px;font-weight:600;color:var(--gris)"><span>PRODUCTO</span><span>CANT.</span><span></span></div>
         <datalist id="lista-productos">${productosLista.map(x => `<option value="${esc(x.nombre)}">`).join('')}</datalist>
@@ -14318,24 +14360,34 @@ if (!campo) {
 
 
 
-      // Si ya viene completo, conservarlo.
-      if (!/^[A-Z0-9]+-.+/.test(numero)) {
-        let prefijo = selector?.value || '';
+    
+// Primero buscar la serie completa en el stock.
+const serieStock = resolverSerieRegulador4ta(itemId, numero);
 
-        if (!prefijo) {
-          return err('Seleccioná el prefijo antes de escanear.');
-        }
+if (serieStock?.ambigua) {
+  return err('Hay varias series con ese número. Revisá las series disponibles en stock.');
+}
 
-        if (prefijo === 'otro') {
-          prefijo = prompt('Ingresá el prefijo para este número:');
+if (serieStock?.numero) {
+  numero = serieStock.numero;
+} else if (!/^[A-Z0-9]+-.+/.test(numero)) {
+  let prefijo = selector?.value || '';
 
-          if (!prefijo || !prefijo.trim()) return;
+  if (!prefijo) {
+    return err('No se encontró esa serie en stock. Seleccioná el prefijo.');
+  }
 
-          prefijo = prefijo.trim().toUpperCase();
-        }
+  if (prefijo === 'otro') {
+    prefijo = prompt('Ingresá el prefijo para este número:');
 
-        numero = prefijo + '-' + numero;
-      }
+    if (!prefijo || !prefijo.trim()) return;
+
+    prefijo = prefijo.trim().toUpperCase();
+  }
+
+  numero = prefijo + '-' + numero;
+}
+
 
       campo.value = numero;
       campo.dispatchEvent(new Event('input', { bubbles: true }));
@@ -14532,17 +14584,30 @@ c.querySelectorAll('.btn-add-serie').forEach(btn => btn.onclick = async () => {
       continue;
     }
 
-    if (!prefijo) {
-      return err(`Seleccioná el prefijo de la serie ${numero}.`);
-    }
+   
+const serieStock = resolverSerieRegulador4ta(itemId, numero);
 
-    if (prefijo === 'otro') {
-      prefijo = prompt(`Ingresá el prefijo para ${numero}:`);
-      if (!prefijo || !prefijo.trim()) return;
-      prefijo = prefijo.trim().toUpperCase();
-    }
+if (serieStock?.ambigua) {
+  return err('Hay varias series con ese número. Revisá las series disponibles en stock.');
+}
 
-    vals.push(prefijo + '-' + numero);
+if (serieStock?.numero) {
+  vals.push(serieStock.numero);
+  continue;
+}
+
+if (!prefijo) {
+  return err(`La serie ${numero} no se encontró en stock. Seleccioná el prefijo.`);
+}
+
+if (prefijo === 'otro') {
+  prefijo = prompt(`Ingresá el prefijo para ${numero}:`);
+  if (!prefijo || !prefijo.trim()) return;
+  prefijo = prefijo.trim().toUpperCase();
+}
+
+vals.push(prefijo + '-' + numero);
+
   }
 
   if (!vals.length) return err('Ingresá al menos un número de serie.');
@@ -22996,9 +23061,9 @@ const etiquetaGlobal =
         <div class="totales">
           <p><b>Subtotal:</b> ${dinero(subtotal)}</p>
 
-          ${importeGlobal > 0
-            ? `<p><b>${etiquetaGlobal}:</b> ${-dinero(importeGlobal)}</p>`
-            : ''}
+         ${importeGlobal > 0
+  ? `<p><b>${etiquetaGlobal}:</b> -${dinero(importeGlobal)}</p>`
+  : ''}
 
           <h2 class="total-final">
             Total de la cotización: ${dinero(total)}

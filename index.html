@@ -11781,40 +11781,61 @@ async function cargarHistorialBanco(cuentaId, contenedorId, nombreCuenta) {
         fila.style.margin = '12px 0';
 
         fila.innerHTML = `
-      <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
-        <div style="flex:1;min-width:160px">
-          <label>Medio de pago</label>
-         <select class="caja-medio">
-  <option value="efectivo">Efectivo</option>
-  <option value="cheque">Cheque físico</option>
-  <option value="echeq">E-cheq</option>
-  <option value="transferencia">Transferencia bancaria</option>
-</select>
-        </div>
-       <div style="flex:1;min-width:140px">
-  <label>Importe</label>
-  <input class="caja-importe" type="number"
-    min="0.01" step="0.01" required placeholder="0,00">
+     
+<div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
+  <div style="flex:1;min-width:160px">
+    <label>Medio de pago</label>
+    <select class="caja-medio">
+      <option value="efectivo">Efectivo</option>
+      <option value="cheque">Cheque físico</option>
+      <option value="echeq">E-cheq</option>
+      <option value="transferencia">Transferencia bancaria</option>
+    </select>
+  </div>
+
+  <div style="flex:1;min-width:140px">
+    <label>Importe</label>
+    <input class="caja-importe" type="number"
+      min="0.01" step="0.01" required placeholder="0,00">
+  </div>
+
+  <div class="caja-moneda-contenedor" style="min-width:110px">
+    <label>Moneda</label>
+    <select class="caja-moneda">
+      <option value="ARS">ARS</option>
+      <option value="USD">USD</option>
+    </select>
+  </div>
+
+  <div class="caja-tipo-cambio-contenedor" hidden style="min-width:140px">
+    <label>Tipo de cambio</label>
+    <input class="caja-tipo-cambio" type="number"
+      min="0.01" step="0.01" placeholder="Pesos por dólar">
+  </div>
+
+  <div style="display:flex;align-items:end">
+    <button type="button" class="btn sec chico caja-quitar">
+      Quitar
+    </button>
+  </div>
 </div>
 
-<div class="caja-moneda-contenedor" style="min-width:110px">
-  <label>Moneda</label>
-  <select class="caja-moneda">
-    <option value="ARS">ARS</option>
-    <option value="USD">USD</option>
+<div class="caja-datos-transferencia"
+     hidden
+     style="margin-top:12px;width:100%">
+
+  <label>Cuenta bancaria de destino</label>
+  <select class="caja-cuenta-destino" required>
+    <option value="">Seleccionar cuenta</option>
   </select>
+
+  <label>Fecha de transferencia</label>
+  <input class="caja-fecha-transferencia" type="date" required>
+
+  <label>Referencia / comprobante (opcional)</label>
+  <input class="caja-referencia-transferencia" maxlength="200">
 </div>
 
-<div class="caja-tipo-cambio-contenedor" hidden style="min-width:140px">
-  <label>Tipo de cambio</label>
-  <input class="caja-tipo-cambio" type="number"
-    min="0.01" step="0.01" placeholder="Pesos por dólar">
-</div>
-<div style="display:flex;align-items:end">
-  <button type="button" class="btn sec chico caja-quitar">
-    Quitar
-  </button>
-</div>
       <div class="caja-datos-valor" hidden style="margin-top:12px">
         <label>Titular / librador del valor</label>
         <input class="caja-titular" maxlength="200"
@@ -11849,7 +11870,7 @@ async function cargarHistorialBanco(cuentaId, contenedorId, nombreCuenta) {
         <input class="caja-observaciones-valor" maxlength="300">
       </div>
 
-      <div class="caja-datos-transferencia" hidden style="margin-top:12px">
+     
         <label>Cuenta bancaria de destino</label>
         <select class="caja-cuenta-destino" required>
           <option value="">Seleccionar cuenta</option>
@@ -23126,69 +23147,92 @@ async function generarPdfCotizacion(cot, items, mapaPrecios) {
   const numero = String(cot.numero_cotizacion).padStart(6, '0');
   const html = plantillaHtmlCotizacion(cot, items, mapaPrecios);
 
+
   const iframe = document.createElement('iframe');
+
   iframe.style.position = 'fixed';
-  iframe.style.left = '-10000px';
+  iframe.style.left = '0';
   iframe.style.top = '0';
-  iframe.style.width = '794px';
-  iframe.style.height = '1123px';
+  iframe.style.width = '1123px';
+  iframe.style.height = '794px';
   iframe.style.border = '0';
+  iframe.style.zIndex = '-1';
+  iframe.style.pointerEvents = 'none';
 
   document.body.appendChild(iframe);
 
   try {
-    iframe.srcdoc = html;
-
-    await new Promise((resolve, reject) => {
+    const cargaIframe = new Promise((resolve, reject) => {
       iframe.onload = resolve;
       iframe.onerror = reject;
     });
 
-    await new Promise(resolve => setTimeout(resolve, 300));
+    iframe.srcdoc = html;
 
-    const contenido = iframe.contentDocument.body;
-    iframe.style.height = Math.max(
-      1123,
+    await cargaIframe;
+
+    const doc = iframe.contentDocument;
+    const contenido = doc.body;
+
+    if (!contenido || !contenido.innerHTML.trim()) {
+      throw new Error('El contenido del PDF no se pudo cargar correctamente.');
+    }
+
+    if (doc.fonts?.ready) {
+      await doc.fonts.ready;
+    }
+
+    await new Promise(resolve =>
+      setTimeout(resolve, 500)
+    );
+
+    const altura = Math.max(
+      794,
       contenido.scrollHeight + 40
-    ) + 'px';
+    );
+
+   iframe.style.width = '1600px';
+iframe.style.height = altura + 'px';
 
     const blob = await html2pdf()
       .set({
         margin: 0,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          backgroundColor: '#ffffff'
+        image: {
+          type: 'jpeg',
+          quality: 0.98
         },
+      html2canvas: {
+  scale: 1.5,
+  useCORS: true,
+  backgroundColor: '#ffffff',
+  windowWidth: 1600,
+  windowHeight: altura,
+  scrollX: 0,
+  scrollY: 0
+},
         jsPDF: {
           unit: 'mm',
           format: 'a4',
-          orientation: 'portrait'
+          orientation: 'landscape'
         },
         pagebreak: {
           mode: ['css', 'legacy']
         }
       })
       .from(contenido)
-.toPdf()
-.get('pdf')
-.then(pdf => {
-  const anchoPagina = pdf.internal.pageSize.getWidth();
-  const altoPagina = pdf.internal.pageSize.getHeight();
-
-  return pdf;
-})
-.output('blob');
+      .toPdf()
+      .output('blob');
 
     return new File(
       [blob],
-      `Cotizacion-SGV-${numero}.pdf`,
+      `Resumen-CC-${nombreArchivo}.pdf`,
       { type: 'application/pdf' }
     );
+
   } finally {
     iframe.remove();
   }
+
 }
 
 
@@ -23239,6 +23283,7 @@ for (const m of movimientos) {
   }
 }
 
+
 const filas = movimientos.map(m => {
   const esDebe = ['cargo', 'ajuste_debito'].includes(m.tipo);
 
@@ -23286,20 +23331,21 @@ const filas = movimientos.map(m => {
       ? 'Presupuesto ' + String(pedido.numero_remito).padStart(8, '0')
       : numeroRecibo || (m.pedido_id
           ? 'Pedido #' + m.pedido_id
-          : '—');
+          : '');
 
   return `
     <tr>
-      <td>${fecha(m.fecha)}</td>
-      <td>${esc(concepto)}</td>
-      <td>${esc(comprobante)}</td>
-      <td class="numero">${esDebe ? dinero(m.importe) : '—'}</td>
-      <td class="numero">${esDebe ? '—' : dinero(m.importe)}</td>
+      <td>${fecha(m.fecha) || ''}</td>
+      <td>${esc(concepto || '')}</td>
+      <td>${esc(comprobante || '')}</td>
+      <td class="numero">${esDebe ? dinero(m.importe) : ''}</td>
+      <td class="numero">${esDebe ? '' : dinero(m.importe)}</td>
       <td class="numero">${dinero(saldosPDF[String(m.id)] ?? 0)}</td>
-      <td>${esc(observacionesLimpias || '—')}</td>
+      <td>${esc(observacionesLimpias || '')}</td>
     </tr>
   `;
 }).join('');
+
 
   const nombreArchivo = String(cuenta.cliente || 'Cliente')
     .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_-]/g, '-');
@@ -23310,6 +23356,16 @@ const filas = movimientos.map(m => {
     <head>
       <meta charset="UTF-8">
       <style>
+      html, body {
+  width: 1600px !important;
+  min-width: 1600px !important;
+  margin: 0;
+}
+
+table {
+  width: 100% !important;
+  table-layout: auto !important;
+}
         * { box-sizing: border-box; }
       body {
   font-family: Arial, sans-serif;
@@ -23454,30 +23510,7 @@ th, td {
   ${fecha(hasta)}
 </p>
 
-<h2 class="titulo-resumen">RESUMEN DE CUENTA</h2>
 
-<table class="tabla-resumen">
-  <tbody>
-    <tr>
-      <td>
-        <span>Saldo anterior</span>
-        <strong>${dinero(saldoAnterior)}</strong>
-      </td>
-      <td>
-        <span>Total débitos</span>
-        <strong class="debito">${dinero(totalDebitos)}</strong>
-      </td>
-      <td>
-        <span>Total créditos</span>
-        <strong class="credito">${dinero(totalCreditos)}</strong>
-      </td>
-      <td>
-        <span>Saldo final</span>
-        <strong class="saldo-final">${dinero(saldoFinal)}</strong>
-      </td>
-    </tr>
-  </tbody>
-</table>
 
       
 
@@ -23505,59 +23538,91 @@ th, td {
     </html>
   `;
 
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.left = '-10000px';
-  iframe.style.top = '0';
- iframe.style.width = '1123px';
+
+const iframe = document.createElement('iframe');
+
+iframe.style.position = 'fixed';
+iframe.style.left = '0';
+iframe.style.top = '0';
+iframe.style.width = '1123px';
 iframe.style.height = '794px';
-  iframe.style.border = '0';
-  document.body.appendChild(iframe);
+iframe.style.border = '0';
+iframe.style.opacity = '0';
+iframe.style.pointerEvents = 'none';
+iframe.style.zIndex = '-1';
 
-  try {
-    iframe.srcdoc = html;
+document.body.appendChild(iframe);
 
-    await new Promise((resolve, reject) => {
-      iframe.onload = resolve;
-      iframe.onerror = reject;
-    });
+try {
+  const cargaIframe = new Promise((resolve, reject) => {
+    iframe.onload = resolve;
+    iframe.onerror = reject;
+  });
 
-    await new Promise(resolve => setTimeout(resolve, 300));
+  iframe.srcdoc = html;
+  await cargaIframe;
 
-    const contenido = iframe.contentDocument.body;
-  iframe.style.height = Math.max(
-  794,
-  contenido.scrollHeight + 40
-) + 'px';
+  const doc = iframe.contentDocument;
+  const contenido = doc.body;
 
-    const blob = await html2pdf()
-      .set({
-        margin: 0,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          backgroundColor: '#ffffff'
-        },
-        jsPDF: {
-          unit: 'mm',
-          format: 'a4',
-         orientation: 'landscape'
-        },
-        pagebreak: { mode: ['css', 'legacy'] }
-      })
-      .from(contenido)
-      .toPdf()
-      .output('blob');
-
-    return new File(
-      [blob],
-      `Resumen-CC-${nombreArchivo}.pdf`,
-      { type: 'application/pdf' }
-    );
-  } finally {
-    iframe.remove();
+  if (!contenido || !contenido.innerHTML.trim()) {
+    throw new Error('No se pudo cargar el contenido del PDF.');
   }
+
+  if (doc.fonts && doc.fonts.ready) {
+    await doc.fonts.ready;
+  }
+
+  await new Promise(resolve => setTimeout(resolve, 500));
+
+  const altura = Math.max(
+    794,
+    doc.documentElement.scrollHeight,
+    contenido.scrollHeight
+  ) + 40;
+
+ iframe.style.width = '1600px';
+iframe.style.height = altura + 'px';
+
+  const blob = await html2pdf()
+    .set({
+      margin: 0,
+      image: {
+        type: 'jpeg',
+        quality: 0.98
+      },
+    html2canvas: {
+  scale: 1.5,
+  useCORS: true,
+  backgroundColor: '#ffffff',
+  windowWidth: 1600,
+  windowHeight: altura,
+  scrollX: 0,
+  scrollY: 0
+},
+      jsPDF: {
+        unit: 'mm',
+        format: 'a4',
+        orientation: 'landscape'
+      },
+      pagebreak: {
+        mode: ['css', 'legacy']
+      }
+    })
+    .from(contenido)
+    .toPdf()
+    .output('blob');
+
+  return new File(
+    [blob],
+    `Resumen-CC-${nombreArchivo}.pdf`,
+    { type: 'application/pdf' }
+  );
+
+} finally {
+  iframe.remove();
+}
+
 }
 
 async function compartirCotizacion(cot, items, mapaPrecios) {

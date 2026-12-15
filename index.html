@@ -1621,6 +1621,9 @@ archivoPresupuestoSeleccionado = archivo;
           if (zona) zona.textContent = 'Leyendo presupuesto...';
 
           const texto = await procesarArchivoRemito(archivo);
+          console.log('========== TEXTO EXTRAÍDO DEL PRESUPUESTO ==========');
+console.log(texto);
+console.log('===================================================');
           const datos = interpretarPresupuesto(texto);
 
           if (!datos.numero || !datos.fecha || datos.importe === null) {
@@ -4595,11 +4598,19 @@ async function cargarLectorRemitos() {
     'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
+
+
 async function reconocerTextoImagen(canvas) {
   const worker = await window.Tesseract.createWorker('spa');
 
   try {
+    await worker.setParameters({
+      preserve_interword_spaces: '1',
+      tessedit_pageseg_mode: '6'
+    });
+
     const resultado = await worker.recognize(canvas);
+
     return resultado.data.text || '';
   } finally {
     await worker.terminate();
@@ -4677,16 +4688,16 @@ function interpretarPresupuesto(textoOriginal) {
     throw new Error('El documento no contiene texto reconocible.');
   }
 
-  const numero = texto.match(
-    /PRESUPUESTO\s*(?:N[°º.]?\s*)?([A-Z0-9-]+)/i
-  );
+const numero = texto.match(
+  /PRESUPUESTO[\s\S]{0,20}?\b(P-\d{4}-\d{8})\b/i
+);
 
   const fecha = texto.match(
     /FECHA\s*:\s*(\d{2})\/(\d{2})\/(\d{4})/i
   );
 
 const total = texto.match(
-  /([\d.,]+)\s+TOTAL\s*\$?\s*:?\s*\d*\s*UNIDADES/i
+  /TOTAL\s*\$\s*:\s*([\d.,]+)/i
 );
 console.log('PATRÓN NUEVO EJECUTADO:', total?.[1]);
 
@@ -4694,7 +4705,7 @@ console.log('PATRÓN NUEVO EJECUTADO:', total?.[1]);
 
   // Busca renglones con cantidad, descripción,
   // precio unitario e importe.
-  const expresion = /(?:^|\s)(\d{1,4}[.,]\d{3})\s+(.+?)\s+(\d+(?:[.,]\d{2,4}))\s+(\d+(?:[.,]\d{2}))(?=\s|$)/g;
+  const expresion = /(?:^|\s)(?!0[.,]000\s)(\d{1,4}[.,]\d{3})\s+(.+?)\s+(\d+(?:[.,]\d{2,4}))\s+(\d+(?:[.,]\d{2}))(?=\s|$)/g;
 
   let coincidencia;
 
@@ -4780,15 +4791,43 @@ async function procesarArchivoRemito(archivo) {
     });
 
     const canvas = document.createElement('canvas');
-    const escala = Math.min(1, 2200 / Math.max(imagen.width, imagen.height));
+    const escala = Math.min(2, 3000 / Math.max(imagen.width, imagen.height));
 
     canvas.width = Math.round(imagen.width * escala);
     canvas.height = Math.round(imagen.height * escala);
 
-    const contexto = canvas.getContext('2d');
-    contexto.drawImage(imagen, 0, 0, canvas.width, canvas.height);
+   const contexto = canvas.getContext('2d', { willReadFrequently: true });
 
-    const texto = await reconocerTextoImagen(canvas);
+contexto.imageSmoothingEnabled = true;
+contexto.imageSmoothingQuality = 'high';
+contexto.drawImage(imagen, 0, 0, canvas.width, canvas.height);
+
+// Mejorar contraste para facilitar la lectura del OCR.
+const imagenDatos = contexto.getImageData(
+  0, 0, canvas.width, canvas.height
+);
+
+const pixeles = imagenDatos.data;
+
+for (let i = 0; i < pixeles.length; i += 4) {
+  const gris =
+    0.299 * pixeles[i] +
+    0.587 * pixeles[i + 1] +
+    0.114 * pixeles[i + 2];
+
+  const contraste = Math.max(
+    0,
+    Math.min(255, (gris - 128) * 1.35 + 128)
+  );
+
+  pixeles[i] = contraste;
+  pixeles[i + 1] = contraste;
+  pixeles[i + 2] = contraste;
+}
+
+contexto.putImageData(imagenDatos, 0, 0);
+
+const texto = await reconocerTextoImagen(canvas);
 
     canvas.width = 0;
     canvas.height = 0;

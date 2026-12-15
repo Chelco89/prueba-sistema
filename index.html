@@ -10178,8 +10178,8 @@ if (errorProveedores) {
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">
           <div class="panel"><small>Efectivo disponible ARS</small><h2 id="caja-resumen-ars">—</h2></div>
           <div class="panel"><small>Efectivo disponible USD</small><h2 id="caja-resumen-usd">—</h2></div>
-          <div class="panel"><small>Cheques disponibles</small><h2 id="caja-resumen-cheques">—</h2><div id="caja-resumen-cheques-total"></div></div>
-          <div class="panel"><small>E-cheqs disponibles</small><h2 id="caja-resumen-echeqs">—</h2><div id="caja-resumen-echeqs-total"></div></div>
+          <div class="panel"><small>Cheques disponibles</small><h2 id="caja-resumen-cheques" style="font-weight:normal">—</h2><div id="caja-resumen-cheques-total"></div></div>
+          <div class="panel"><small>E-cheqs disponibles</small><h2 id="caja-resumen-echeqs" style="font-weight:normal">—</h2><div id="caja-resumen-echeqs-total"></div></div>
           <div class="panel">
   <small>Banco Mega · Período actual</small>
   <h2 id="caja-resumen-banco-mega">—</h2>
@@ -11349,9 +11349,14 @@ document.getElementById('caja-particular-megaparte').textContent =
         document.getElementById('caja-resumen-ars').textContent = dinero(r.efectivo_ars);
         document.getElementById('caja-resumen-usd').textContent = dineroUSD(r.efectivo_usd);
         document.getElementById('caja-resumen-cheques').textContent = `${Number(r.cheques_cantidad || 0)} unidades`;
-        document.getElementById('caja-resumen-cheques-total').textContent = dinero(r.cheques_importe);
-        document.getElementById('caja-resumen-echeqs').textContent = `${Number(r.echeqs_cantidad || 0)} unidades`;
-        document.getElementById('caja-resumen-echeqs-total').textContent = dinero(r.echeqs_importe);
+     document.getElementById('caja-resumen-cheques-total').innerHTML =
+  `<b>${esc(dinero(r.cheques_importe))}</b>`;
+
+document.getElementById('caja-resumen-echeqs').textContent =
+  `${Number(r.echeqs_cantidad || 0)} unidades`;
+
+document.getElementById('caja-resumen-echeqs-total').innerHTML =
+  `<b>${esc(dinero(r.echeqs_importe))}</b>`;
 
         
        // CIERRES BANCARIOS INDEPENDIENTES
@@ -17958,6 +17963,26 @@ activarBotonesProductosPendientes();
       '<div class="msg err">Esta unidad ya está asignada.</div>';
     return;
   }
+// SUGERENCIAS DE CÓDIGOS EXTERIORES PARA KIT 5+
+let codigosExteriorSugeridos = [];
+
+if (Number(unidad.producto_id) === 117) {
+  const { data: codigos } = await sb
+    .from('stock_unidades_serializadas')
+    .select('codigo_exterior')
+    .eq('producto_id', 117)
+    .not('codigo_exterior', 'is', null)
+    .order('codigo_exterior')
+    .limit(1000);
+
+  codigosExteriorSugeridos = [
+    ...new Set(
+      (codigos || [])
+        .map(u => u.codigo_exterior?.trim().toUpperCase())
+        .filter(Boolean)
+    )
+  ];
+}
 
   formulario.innerHTML = `
     <div class="panel">
@@ -17969,11 +17994,22 @@ activarBotonesProductosPendientes();
       <label>Código exterior</label>
 
 <div style="display:flex;gap:8px;align-items:center">
-  <input
-    id="stock-unidad-nuevo-codigo"
-    placeholder="Código exterior (opcional)"
+ <input
+  id="stock-unidad-nuevo-codigo"
+  placeholder="Código exterior (opcional)"
   value="${esc(unidad.codigo_exterior || '')}"
-style="flex:1;min-width:0">
+  ${Number(unidad.producto_id) === 117
+    ? 'list="stock-unidad-codigos-exteriores"'
+    : ''}
+  style="flex:1;min-width:0">
+
+${Number(unidad.producto_id) === 117 ? `
+  <datalist id="stock-unidad-codigos-exteriores">
+    ${codigosExteriorSugeridos.map(codigo => `
+      <option value="${esc(codigo)}"></option>
+    `).join('')}
+  </datalist>
+` : ''}
 
   <button
     type="button"
@@ -23904,9 +23940,13 @@ function mostrarInformeVentas() {
   const pills = document.querySelector('.pills');
   if (pills) pills.style.display = 'none';
 
-  const hoy = new Date();
-  const fechaHoy =
-    `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+const hoy = new Date();
+
+const fechaHoy =
+  `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+
+const fechaInicioMes =
+  `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-01`;
 
   res.innerHTML = `
     <div style="background:#fff;padding:20px;border-radius:12px;border:1px solid #e5e7eb">
@@ -23930,7 +23970,7 @@ function mostrarInformeVentas() {
   <div>
     <label style="display:block;font-size:13px;margin-bottom:5px">Desde</label>
     <input type="date" id="informe-fecha-desde"
-      value="${hoy.getFullYear()}-01-01"
+      value="${fechaInicioMes}"
       style="padding:9px;border:1px solid #d1d5db;border-radius:7px">
   </div>
 
@@ -24254,8 +24294,8 @@ cliente.productos.get(claveProducto).cantidad += Number(i.cantidad) || 0;
   });
 
   const evolucion = Object.entries(dias).sort((a, b) =>
-    a[0].localeCompare(b[0])
-  );
+  b[0].localeCompare(a[0])
+);
 
   const maxDia = Math.max(1, ...evolucion.map(d => d[1]));
 

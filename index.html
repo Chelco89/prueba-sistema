@@ -13896,14 +13896,104 @@ for (const item of items) {
     }
   });
 }
+
+// --- COMPOSICIÓN VARIABLE DE BUJÍAS ---
+const idsProductosBujias = [124, 38];
+
+const itemsBujias = items.filter(i => {
+  const producto = productosLista.find(
+    x => x.nombre.trim().toUpperCase() ===
+         i.producto.trim().toUpperCase()
+  );
+
+  return idsProductosBujias.includes(Number(producto?.id));
+});
+
+const idsItemsBujias = itemsBujias.map(i => i.id);
+
+let catalogoBujias = [];
+let consumosBujias = [];
+
+const { data: habilitadosBujias, error: errorCatalogoBujias } =
+  await sb
+    .from('productos_composicion_bujias')
+    .select('producto_id')
+    .eq('activo', true);
+
+if (errorCatalogoBujias) {
+  console.error('Error cargando catálogo de bujías:', errorCatalogoBujias);
+} else {
+  const idsHabilitados = (habilitadosBujias || [])
+    .map(x => Number(x.producto_id));
+
+  catalogoBujias = productosLista.filter(
+    x => idsHabilitados.includes(Number(x.id))
+  );
+}
+
+if (idsItemsBujias.length) {
+  const { data: consumos, error: errorConsumos } = await sb
+    .from('pedido_item_consumos_bujias')
+    .select('*')
+    .in('pedido_item_id', idsItemsBujias)
+    .eq('vigente', true);
+
+  if (errorConsumos) {
+    console.error('Error cargando composición de bujías:', errorConsumos);
+  } else {
+    consumosBujias = consumos || [];
+  }
+}
+// --- FIN COMPOSICIÓN VARIABLE DE BUJÍAS ---
+
       const abierto = ['pendiente', 'listo'].includes(p.estado);
       const tieneKits = items.some(i =>
         i.es_kit === true || i.padre_item_id != null
       );
       editando = editando && abierto && !tieneKits;
-      const prep = i => Math.min(Number(i.cantidad_preparada || 0), Number(i.cantidad));
-      const completo = i =>
-        i.es_kit === true || prep(i) >= Number(i.cantidad);
+     
+const prep = i => Math.min(Number(i.cantidad_preparada || 0), Number(i.cantidad));
+const completo = i =>
+  i.es_kit === true || prep(i) >= Number(i.cantidad);
+
+// Obtener unidades físicas reservadas para este pedido.
+// Se consultan también los pedidos LISTOS para proteger sus series
+// de la eliminación individual.
+const unidadesReservadasPorItem = {};
+const seriesDeUnidadesReservadas = new Set();
+
+if (abierto) {
+  const { data: unidadesReservadas, error: errorUnidadesReservadas } = await sb
+    .from('stock_unidades_serializadas')
+    .select('id, pedido_item_id, codigo_exterior, stock_unidades_series(numero_serie)')
+    .eq('pedido_id', id)
+    .eq('estado', 'reservada');
+
+  if (errorUnidadesReservadas) {
+    console.error('Error consultando unidades reservadas:', errorUnidadesReservadas);
+  } else {
+    (unidadesReservadas || []).forEach(unidad => {
+      const itemId = String(unidad.pedido_item_id);
+
+      if (!unidadesReservadasPorItem[itemId]) {
+        unidadesReservadasPorItem[itemId] = [];
+      }
+
+      const numeros = (unidad.stock_unidades_series || [])
+        .map(s => s.numero_serie)
+        .filter(Boolean);
+
+      numeros.forEach(numero => seriesDeUnidadesReservadas.add(numero));
+
+      unidadesReservadasPorItem[itemId].push({
+        id: unidad.id,
+        codigo_exterior: unidad.codigo_exterior,
+        numeros
+      });
+    });
+  }
+}
+
      const req = i => i.series_requeridas ?? (
   productoUnidadEspecial(i)
     ? Math.ceil(i.cantidad) * (
@@ -14035,7 +14125,106 @@ const seriesDisponibles = productoStock
 
 const listaSeriesId = `lista-series-${i.id}`;
           const unidadEspecial = productoUnidadEspecial(i) || esRegulador55;
-          const chips = ser.length ? ser.map(s => `<span class="chip-serie">${esc(s.numero_serie)}${abierto ? `<button type="button" class="del-serie" data-id="${s.id}" title="Quitar" style="background:none;border:0;color:var(--rojo);cursor:pointer;padding:0 0 0 6px">✕</button>` : ''}</span>`).join('') : '<small class="series">Sin números de serie</small>';
+          
+const chips = ser.length ? ser.map(s => `
+  <span class="chip-serie">
+    ${esc(s.numero_serie)}
+    ${abierto && !seriesDeUnidadesReservadas.has(s.numero_serie)
+      ? `<button type="button" class="del-serie" data-id="${s.id}" title="Quitar" style="background:none;border:0;color:var(--rojo);cursor:pointer;padding:0 0 0 6px">✕</button>`
+      : ''}
+  </span>
+`).join('') : '<small class="series">Sin números de serie</small>';
+
+const unidadesDelItem = unidadesReservadasPorItem[String(i.id)] || [];
+
+const esItemBujias = itemsBujias.some(
+  x => Number(x.id) === Number(i.id)
+);
+
+const consumosItemBujias = consumosBujias.filter(
+  x => Number(x.pedido_item_id) === Number(i.id)
+);
+
+const panelBujias = esItemBujias ? `
+  <div style="margin-top:12px;padding:10px;background:#fff8e8;border:1px solid #f3d49b;border-radius:8px">
+    <b style="display:block;margin-bottom:8px">🔧 Composición de bujías</b>
+
+    ${consumosItemBujias.length ? consumosItemBujias.map(consumo => {
+      const producto = productosLista.find(
+        x => Number(x.id) === Number(consumo.producto_id)
+      );
+
+      return `
+        <div style="display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap">
+          <span style="flex:1;min-width:120px">${esc(producto?.nombre || 'Producto ' + consumo.producto_id)}</span>
+          <input
+            type="number"
+            min="1"
+            step="1"
+            class="bujia-cantidad"
+            data-consumo-id="${consumo.id}"
+            value="${consumo.cantidad}"
+            style="width:75px;padding:7px">
+          <button
+            type="button"
+            class="btn sec chico btn-guardar-bujia"
+            data-consumo-id="${consumo.id}">Guardar</button>
+          <button
+            type="button"
+            class="btn sec chico btn-anular-bujia"
+            data-consumo-id="${consumo.id}"
+            style="color:var(--rojo)">Anular</button>
+        </div>
+      `;
+    }).join('') : '<small>Todavía no se cargaron bujías.</small>'}
+
+    ${abierto ? `
+      <div style="display:flex;gap:7px;margin-top:10px;flex-wrap:wrap">
+        <select class="bujia-producto" data-item-id="${i.id}" style="flex:1;min-width:150px;padding:8px">
+          <option value="">Seleccionar modelo NGK...</option>
+          ${catalogoBujias.map(x => `
+            <option value="${x.id}">${esc(x.nombre)}</option>
+          `).join('')}
+        </select>
+        <input
+          type="number"
+          class="bujia-nueva-cantidad"
+          data-item-id="${i.id}"
+          min="1"
+          step="1"
+          placeholder="Cantidad"
+          style="width:90px;padding:8px">
+        <button
+          type="button"
+          class="btn sec chico btn-agregar-bujia"
+          data-item-id="${i.id}">+ Agregar</button>
+      </div>
+    ` : ''}
+  </div>
+` : '';
+
+
+const botonesLiberar = unidadesDelItem.map(unidad => `
+  <div style="margin-top:9px;padding:9px;background:#fff7ed;border:1px solid #fed7aa;border-radius:7px">
+    <div style="font-size:12px;margin-bottom:6px">
+      <b>Unidad reservada</b>
+      ${unidad.codigo_exterior
+        ? `<br>Código exterior: ${esc(unidad.codigo_exterior)}`
+        : ''}
+      <br>Series: ${unidad.numeros.map(esc).join(' · ')}
+    </div>
+    ${p.estado === 'pendiente' && prep(i) === 0 ? `
+      <button
+        type="button"
+        class="btn sec chico btn-liberar-reserva"
+        data-unidad-id="${unidad.id}"
+        data-series="${unidad.numeros.length}">
+        Liberar reserva
+      </button>
+    ` : ''}
+  </div>
+`).join('');
+
           return `<tr><td style="${i.padre_item_id
   ? 'padding:9px 12px 9px 36px;border-left:3px solid #cbd5e1;background:#fafbfd;color:#64748b;font-size:13px;'
   : 'padding:12px;'}">
@@ -14049,7 +14238,9 @@ const listaSeriesId = `lista-series-${i.id}`;
         ${abierto && i.lleva_serie ? `<div class="item-form" style="align-items:center;margin-top:6px">
           <label style="margin:0;font-size:14px">¿Cuántos n.º de serie cargar?</label>
           <input type="number" class="inp-req" data-item-id="${i.id}" min="0" step="1" value="${req(i)}" style="width:80px;padding:6px"></div>` : ''}
-        <div class="lista-series">${chips}</div>
+       <div class="lista-series">${chips}</div>
+${botonesLiberar}
+${panelBujias}
       
 ${abierto && unidadEspecial ? `
   ${!esRegulador55 ? `
@@ -14313,6 +14504,205 @@ ${abierto && unidadEspecial ? `
       }
 
       /* ---- MODO PREPARACIÓN ---- */
+
+// --- GESTIÓN DE COMPOSICIÓN DE BUJÍAS ---
+
+// Agregar un modelo de bujía.
+c.querySelectorAll('.btn-agregar-bujia').forEach(btn => {
+  btn.onclick = async () => {
+    const itemId = Number(btn.dataset.itemId);
+
+    const selector = c.querySelector(
+      `.bujia-producto[data-item-id="${itemId}"]`
+    );
+
+    const campoCantidad = c.querySelector(
+      `.bujia-nueva-cantidad[data-item-id="${itemId}"]`
+    );
+
+    const productoId = Number(selector?.value);
+    const cantidad = Number(campoCantidad?.value);
+
+    if (!productoId) {
+      return err('Seleccioná un modelo de bujía.');
+    }
+
+    if (!Number.isInteger(cantidad) || cantidad <= 0) {
+      return err('Ingresá una cantidad entera mayor a cero.');
+    }
+
+    if (!catalogoBujias.some(x => Number(x.id) === productoId)) {
+      return err('Ese modelo no está habilitado para composición.');
+    }
+
+    btn.disabled = true;
+
+    const { error: errorAgregar } = await sb
+      .from('pedido_item_consumos_bujias')
+      .insert({
+        pedido_item_id: itemId,
+        producto_id: productoId,
+        cantidad,
+        creado_por: perfil.id
+      });
+
+    if (errorAgregar) {
+      btn.disabled = false;
+
+      if (errorAgregar.code === '23505') {
+        return err('Ese modelo ya está cargado. Modificá su cantidad en la lista.');
+      }
+
+      return err('No se pudo agregar la bujía: ' + esc(errorAgregar.message));
+    }
+
+    await detallePedidoDeposito(id);
+
+    const avisoActual = document.getElementById('aviso-dep');
+    if (avisoActual) {
+      avisoActual.innerHTML = '<div class="msg">Bujía agregada correctamente.</div>';
+    }
+  };
+});
+
+// Guardar cambios de cantidad.
+c.querySelectorAll('.btn-guardar-bujia').forEach(btn => {
+  btn.onclick = async () => {
+    const consumoId = Number(btn.dataset.consumoId);
+
+    const campo = c.querySelector(
+      `.bujia-cantidad[data-consumo-id="${consumoId}"]`
+    );
+
+    const cantidad = Number(campo?.value);
+
+    if (!Number.isInteger(cantidad) || cantidad <= 0) {
+      return err('La cantidad debe ser un número entero mayor a cero.');
+    }
+
+    btn.disabled = true;
+
+    const { data, error: errorGuardar } = await sb
+      .from('pedido_item_consumos_bujias')
+      .update({
+        cantidad,
+        actualizado_por: perfil.id,
+        actualizado_en: new Date().toISOString()
+      })
+      .eq('id', consumoId)
+      .eq('vigente', true)
+      .select('id')
+      .maybeSingle();
+
+    if (errorGuardar) {
+      btn.disabled = false;
+      return err('No se pudo guardar: ' + esc(errorGuardar.message));
+    }
+
+    if (!data) {
+      btn.disabled = false;
+      return err('No se encontró una composición vigente para actualizar.');
+    }
+
+    await detallePedidoDeposito(id);
+
+    const avisoActual = document.getElementById('aviso-dep');
+    if (avisoActual) {
+      avisoActual.innerHTML = '<div class="msg">Cantidad actualizada correctamente.</div>';
+    }
+  };
+});
+
+// Anular un modelo sin borrar su historial.
+c.querySelectorAll('.btn-anular-bujia').forEach(btn => {
+  btn.onclick = async () => {
+    const consumoId = Number(btn.dataset.consumoId);
+
+    if (!confirm('¿Querés quitar este modelo de la composición? Se conservará en el historial.')) {
+      return;
+    }
+
+    btn.disabled = true;
+
+    const ahora = new Date().toISOString();
+
+    const { data, error: errorAnular } = await sb
+      .from('pedido_item_consumos_bujias')
+      .update({
+        vigente: false,
+        anulado_por: perfil.id,
+        anulado_en: ahora,
+        actualizado_por: perfil.id,
+        actualizado_en: ahora
+      })
+      .eq('id', consumoId)
+      .eq('vigente', true)
+      .select('id')
+      .maybeSingle();
+
+    if (errorAnular) {
+      btn.disabled = false;
+      return err('No se pudo quitar: ' + esc(errorAnular.message));
+    }
+
+    if (!data) {
+      btn.disabled = false;
+      return err('La composición ya no está vigente.');
+    }
+
+    await detallePedidoDeposito(id);
+
+    const avisoActual = document.getElementById('aviso-dep');
+    if (avisoActual) {
+      avisoActual.innerHTML = '<div class="msg">Modelo quitado. El historial se conservó.</div>';
+    }
+  };
+});
+
+// --- FIN GESTIÓN DE COMPOSICIÓN DE BUJÍAS ---
+
+// Liberar reserva de una unidad física completa.
+c.querySelectorAll('.btn-liberar-reserva').forEach(btn => {
+  btn.onclick = async () => {
+    const unidadId = Number(btn.dataset.unidadId);
+    const cantidadSeries = Number(btn.dataset.series || 0);
+
+    if (!confirm(
+      `¿Confirmás liberar esta unidad física?\n\n` +
+      `Se liberarán ${cantidadSeries} número(s) de serie ` +
+      `y la unidad volverá a estar disponible en stock.\n\n` +
+      `Los números internos y el historial se conservarán.`
+    )) {
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Liberando…';
+
+    const { data, error: errorLiberar } = await sb.rpc(
+      'liberar_unidad_serializada',
+      { p_unidad_id: unidadId }
+    );
+
+    if (errorLiberar) {
+      btn.disabled = false;
+      btn.textContent = 'Liberar reserva';
+      return err(esc(errorLiberar.message));
+    }
+
+    await detallePedidoDeposito(id);
+
+    const avisoActual = document.getElementById('aviso-dep');
+
+    if (avisoActual) {
+      avisoActual.innerHTML =
+        `<div class="msg">Reserva liberada correctamente. ` +
+        `Se liberaron ${Number(data)} número(s) de serie. ` +
+        `La unidad volvió a estar disponible.</div>`;
+    }
+  };
+});
+
       // Escáner de unidades físicas para los kits especiales.
 c.querySelectorAll('.btn-escanear-unidad').forEach(btn => {
   btn.onclick = () => {
@@ -14894,6 +15284,32 @@ vals.push(prefijo + '-' + numero);
         const preciosPendientes = p.precios_pendientes === true;
 
         const confirmarEntrega = (enargasTransferido = null) => {
+          // --- ADVERTENCIA POR COMPOSICIÓN DE BUJÍAS ---
+const itemsSinComposicionBujias = itemsBujias.filter(item =>
+  !consumosBujias.some(consumo =>
+    Number(consumo.pedido_item_id) === Number(item.id)
+  )
+);
+
+if (itemsSinComposicionBujias.length) {
+  const nombres = [
+    ...new Set(itemsSinComposicionBujias.map(item => item.producto))
+  ];
+
+  const continuar = confirm(
+    '⚠️ ATENCIÓN: FALTA CARGAR LA COMPOSICIÓN DE BUJÍAS.\n\n' +
+    nombres.join(', ') +
+    '\n\nNo se registraron los modelos y cantidades de bujías.\n\n' +
+    'Si continuás, se utilizará el comportamiento actual de stock.\n\n' +
+    '¿Querés continuar igualmente con la entrega?'
+  );
+
+  if (!continuar) {
+    aviso.innerHTML = '';
+    return;
+  }
+}
+// --- FIN ADVERTENCIA ---
           const mensaje = preciosPendientes
             ? 'Este pedido tiene precios pendientes.\n\n' +
             'Si confirmás la entrega, se descontará el stock y el pedido quedará Entregado. ' +
@@ -19394,7 +19810,163 @@ async function buscarSugerenciasUnidadesStock() {
 
   await cargarUnidadesSerializadas();
 }
-    function vistaGestion() {
+ async function vistaGestionBujias() {
+  const destino = document.getElementById('gestion-contenido');
+
+  destino.innerHTML = `
+    <div class="panel">
+      <h3>Catálogo de bujías habilitadas</h3>
+
+      <p class="muted">
+        Seleccioná los productos que Depósito podrá utilizar
+        para registrar composiciones de bujías.
+      </p>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:15px 0">
+        <select id="gestion-bujia-producto"
+          style="flex:1;min-width:220px;padding:9px">
+          <option value="">Seleccionar producto...</option>
+        </select>
+
+        <button class="btn" id="gestion-bujia-agregar">
+          + Agregar al catálogo
+        </button>
+      </div>
+
+      <div id="gestion-bujias-listado">
+        <p class="vacio">Cargando catálogo...</p>
+      </div>
+    </div>
+  `;
+
+  const select = destino.querySelector('#gestion-bujia-producto');
+  const listado = destino.querySelector('#gestion-bujias-listado');
+
+  const { data: productos, error: errorProductos } = await sb
+    .from('productos')
+    .select('id,nombre,activo')
+    .eq('activo', true)
+    .order('nombre');
+
+  if (errorProductos) {
+    listado.innerHTML = '<p class="error">Error cargando productos.</p>';
+    console.error(errorProductos);
+    return;
+  }
+
+  const { data: catalogo, error: errorCatalogo } = await sb
+    .from('productos_composicion_bujias')
+    .select('producto_id,activo')
+    .order('producto_id');
+
+  if (errorCatalogo) {
+    listado.innerHTML = '<p class="error">Error cargando catálogo.</p>';
+    console.error(errorCatalogo);
+    return;
+  }
+
+  const mapa = new Map(
+    (catalogo || []).map(x => [Number(x.producto_id), x])
+  );
+
+  function cargarSelect() {
+    const disponibles = (productos || []).filter(
+      p => !mapa.has(Number(p.id))
+    );
+
+    select.innerHTML =
+      '<option value="">Seleccionar producto...</option>' +
+      disponibles.map(p =>
+        `<option value="${p.id}">${esc(p.nombre)}</option>`
+      ).join('');
+  }
+
+  function dibujarListado() {
+    const filas = (catalogo || []).map(x => {
+      const producto = (productos || []).find(
+        p => Number(p.id) === Number(x.producto_id)
+      );
+
+      const nombre = producto?.nombre || `Producto ${x.producto_id}`;
+
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border-bottom:1px solid var(--borde);flex-wrap:wrap">
+          <div>
+            <b>${esc(nombre)}</b>
+            <div>
+              <small>${x.activo ? 'Habilitada' : 'Deshabilitada'}</small>
+            </div>
+          </div>
+
+          <button
+            class="btn sec chico btn-toggle-bujia"
+            data-id="${x.producto_id}"
+            data-activo="${x.activo}">
+            ${x.activo ? 'Deshabilitar' : 'Habilitar'}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    listado.innerHTML = filas ||
+      '<p class="vacio">Todavía no hay productos en el catálogo.</p>';
+
+    cargarSelect();
+  }
+
+  destino.querySelector('#gestion-bujia-agregar').onclick = async () => {
+    const productoId = Number(select.value);
+
+    if (!productoId) {
+      alert('Seleccioná un producto.');
+      return;
+    }
+
+    const { error } = await sb
+      .from('productos_composicion_bujias')
+      .insert({
+        producto_id: productoId,
+        activo: true
+      });
+
+    if (error) {
+      console.error(error);
+      alert('No se pudo agregar el producto al catálogo.');
+      return;
+    }
+
+    alert('Producto agregado al catálogo.');
+    await vistaGestionBujias();
+  };
+
+  listado.onclick = async e => {
+    const boton = e.target.closest('.btn-toggle-bujia');
+    if (!boton) return;
+
+    const productoId = Number(boton.dataset.id);
+    const nuevoEstado = boton.dataset.activo !== 'true';
+
+    const { error } = await sb
+      .from('productos_composicion_bujias')
+      .update({
+        activo: nuevoEstado,
+        actualizado_por: usuario?.id || null,
+        actualizado_en: new Date().toISOString()
+      })
+      .eq('producto_id', productoId);
+
+    if (error) {
+      console.error(error);
+      alert('No se pudo actualizar el producto.');
+      return;
+    }
+
+    await vistaGestionBujias();
+  };
+
+  dibujarListado();
+}
+function vistaGestion() {
   const c = document.getElementById('contenido');
 
   c.innerHTML = `
@@ -19422,6 +19994,9 @@ async function buscarSugerenciasUnidadesStock() {
 
        <button class="pill-btn" data-gestion="compras">Compras</button>
 <button class="pill-btn" data-gestion="unidades">Identificación de unidades</button>
+<button class="pill-btn" data-gestion="bujias">
+  Catálogo de bujías
+</button>
       </div>
 
       <div id="gestion-contenido" style="margin-top:15px">
@@ -19443,6 +20018,10 @@ async function buscarSugerenciasUnidadesStock() {
       }
       if (seccion === 'unidades') {
   await vistaGestionUnidades();
+  return;
+}
+if (seccion === 'bujias') {
+  await vistaGestionBujias();
   return;
 }
 

@@ -2520,8 +2520,8 @@ if (cantidadPorFila !== null) {
   cantidadRemito = cantidadPorFila;
 }
 
-    if (descripcion) {
-      const descripcionRegex = descripcion
+if (descripcion && cantidadPorFila === null) {
+  const descripcionRegex = descripcion
         .split(' ')
         .map(parte =>
           parte.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -6571,11 +6571,10 @@ if (
 
     datosItem.identificaciones[productoId] = copia;
 
-    mostrarMensaje?.(
-      `Se aplicaron ${unidadesCompletadas} fila(s) del Excel.`
-    );
+ 
 
-    render();
+
+render();
   };
 });
 

@@ -984,7 +984,7 @@ let cajaPanelActivo = null;
 let cuentaCorrienteActiva = null;
 let stockTabActiva = 'ingreso';
 let ventasTabActiva = 'pedido';
-let comprasSeccionActiva = 'ordenes';
+let comprasSeccionActiva = 'resumen';
 let stockScroll = 0;
 
 function guardarEstadoNavegacion() {
@@ -1275,6 +1275,7 @@ function vistaCompras() {
   if (!c) return;
 
 const secciones = [
+  { id: 'resumen', nombre: 'Resumen general' },
   { id: 'ordenes', nombre: 'Órdenes de compra' },
   { id: 'recepciones', nombre: 'Recepciones' },
   { id: 'presupuestos', nombre: 'Presupuestos' }
@@ -1299,6 +1300,16 @@ let errorRecepciones = '';
 
  let filtroProveedor = '';
 let filtroEstado = '';
+// Filtros independientes del resumen general de compras
+let resumenComprasDesde = '';
+let resumenComprasHasta = '';
+let resumenComprasProveedor = '';
+let resumenComprasProducto = '';
+let resumenComprasEstado = '';
+let resumenComprasDatos = [];
+let resumenComprasCargando = false;
+let resumenComprasError = '';
+let resumenComprasCargado = false;
 let vistaOrdenes = 'listado';
 
 let vistaRecepciones = 'listado';
@@ -1412,8 +1423,42 @@ let itemsRecepcionDirecta = [];
     if (error) throw error;
 
     ordenes = Array.isArray(data) ? data : [];
+    console.log('ESTRUCTURA ORDENES:', JSON.stringify(ordenes, null, 2));
   }
 
+  async function cargarResumenCompras() {
+  resumenComprasCargando = true;
+  resumenComprasError = '';
+
+  try {
+    const { data, error } = await sb.rpc(
+      'resumen_compras_productos',
+      {
+        p_desde: resumenComprasDesde || null,
+        p_hasta: resumenComprasHasta || null,
+        p_proveedor_id: resumenComprasProveedor
+          ? Number(resumenComprasProveedor)
+          : null,
+        p_producto_id: resumenComprasProducto
+          ? Number(resumenComprasProducto)
+          : null,
+        p_estado: resumenComprasEstado || null
+      }
+    );
+
+    if (error) throw error;
+
+    resumenComprasDatos = Array.isArray(data) ? data : [];
+
+  } catch (error) {
+    resumenComprasError =
+      error.message || 'No se pudo cargar el resumen de compras.';
+
+    console.error('Error al cargar resumen de compras:', error);
+  } finally {
+    resumenComprasCargando = false;
+  }
+}
   async function cargarProveedores() {
     const { data, error } = await sb.rpc('listar_compras_proveedores');
 
@@ -1478,7 +1523,16 @@ console.log(
 
   function render() {
     let contenido = '';
+if (comprasSeccionActiva === 'resumen') {
+  if (!resumenComprasCargado && !resumenComprasCargando) {
+    cargarResumenCompras().then(() => {
+      resumenComprasCargado = true;
+      render();
+    });
+  }
 
+  contenido = renderResumenCompras();
+}
     if (comprasSeccionActiva === 'ordenes') {
       if (vistaOrdenes === 'nueva') {
         contenido = renderNuevaOrden();
@@ -1883,7 +1937,164 @@ if (zonaActual) {
     conectarEventos();
   }
 
+function renderResumenCompras() {
+  const datos = resumenComprasDatos || [];
+  const productosResumen = [
+  ...new Map(
+    (ordenes || []).flatMap(o =>
+      (o.items || []).flatMap(item =>
+        (item.componentes || []).map(comp => [
+          comp.producto_id,
+          {
+            id: comp.producto_id,
+            nombre: comp.producto_nombre_snapshot
+          }
+        ])
+      )
+    )
+  ).values()
+].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+
+  const totalSolicitado = datos.reduce(
+    (s, p) => s + Number(p.cantidad_solicitada || 0), 0
+  );
+
+  const totalRecibido = datos.reduce(
+    (s, p) => s + Number(p.cantidad_recibida || 0), 0
+  );
+
+  const totalPendiente = datos.reduce(
+    (s, p) => s + Number(p.cantidad_pendiente || 0), 0
+  );
+
+  const formato = n =>
+    Number(n || 0).toLocaleString('es-AR', {
+      maximumFractionDigits: 2
+    });
+
+  return `
+    <div class="panel" style="margin-bottom:20px">
+      <div class="barra">
+        <h3>Resumen general de compras</h3>
+        <button class="btn-secundario" id="compras-resumen-actualizar">
+          Actualizar resumen
+        </button>
+      </div>
+
+      <div class="form-grid" style="margin:16px 0">
+        <div>
+          <label>Desde</label>
+          <input type="date" id="resumen-compras-desde"
+            value="${resumenComprasDesde}">
+        </div>
+
+        <div>
+          <label>Hasta</label>
+          <input type="date" id="resumen-compras-hasta"
+            value="${resumenComprasHasta}">
+        </div>
+
+        <div>
+          <label>Proveedor</label>
+          <select id="resumen-compras-proveedor">
+            <option value="">Todos los proveedores</option>
+            ${proveedores.map(p => `
+              <option value="${p.id}"
+                ${String(resumenComprasProveedor) === String(p.id) ? 'selected' : ''}>
+                ${escapar(p.nombre)}
+              </option>
+            `).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label>Producto</label>
+          <select id="resumen-compras-producto">
+            <option value="">Todos los productos</option>
+         ${productosResumen.map(p => `
+  <option value="${p.id}"
+    ${String(resumenComprasProducto) === String(p.id) ? 'selected' : ''}>
+    ${escapar(p.nombre)}
+  </option>
+`).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label>Estado de recepción</label>
+          <select id="resumen-compras-estado">
+            <option value="">Todos</option>
+            <option value="pendiente" ${resumenComprasEstado === 'pendiente' ? 'selected' : ''}>Pendiente</option>
+            <option value="parcial" ${resumenComprasEstado === 'parcial' ? 'selected' : ''}>Parcial</option>
+            <option value="completa" ${resumenComprasEstado === 'completa' ? 'selected' : ''}>Completa</option>
+          </select>
+        </div>
+      </div>
+
+      ${resumenComprasCargando
+        ? '<p>Actualizando resumen...</p>'
+        : ''
+      }
+
+      ${resumenComprasError
+        ? `<p style="color:#c62828">${escapar(resumenComprasError)}</p>`
+        : ''
+      }
+
+      <div class="form-grid" style="margin:16px 0">
+        <div class="panel">
+          <small>Cantidad solicitada</small>
+          <h3>${formato(totalSolicitado)}</h3>
+        </div>
+        <div class="panel">
+          <small>Cantidad recibida</small>
+          <h3>${formato(totalRecibido)}</h3>
+        </div>
+        <div class="panel">
+          <small>Cantidad pendiente</small>
+          <h3>${formato(totalPendiente)}</h3>
+        </div>
+      </div>
+
+      <div style="overflow-x:auto">
+        <table class="tabla">
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Solicitado</th>
+              <th>Recibido</th>
+              <th>Pendiente</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${datos.length ? datos.map(p => `
+              <tr>
+                <td>${escapar(p.producto)}</td>
+                <td>${formato(p.cantidad_solicitada)}</td>
+                <td>${formato(p.cantidad_recibida)}</td>
+                <td>${formato(p.cantidad_pendiente)}</td>
+              </tr>
+            `).join('') : `
+              <tr>
+                <td colspan="4" class="vacio">
+                  No hay productos para los filtros seleccionados.
+                </td>
+              </tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
   function renderListadoOrdenes() {
+    if (!resumenComprasCargado && !resumenComprasCargando) {
+  cargarResumenCompras().then(() => {
+    resumenComprasCargado = true;
+    render();
+  });
+}
     const filtradas = ordenes.filter(o => {
       const coincideProveedor =
         !filtroProveedor ||
@@ -1895,7 +2106,9 @@ if (zonaActual) {
       return coincideProveedor && coincideEstado;
     });
 
-    return `
+  return `
+      
+
       <div class="barra">
         <h3>Órdenes de compra</h3>
 
@@ -6897,7 +7110,7 @@ for (
     numeroSerie <= configuracion.cantidadSeries;
     numeroSerie++
   ) {
-    const valor = String(
+       let valor = String(
       datos[`serie${numeroSerie}`] || ''
     ).trim().toUpperCase();
 
@@ -6906,6 +7119,11 @@ for (
         `${comp.producto_nombre_snapshot}, unidad ${numeroUnidad}: ` +
         `completá la serie interna ${numeroSerie}.`
       );
+    }
+
+    // REGULADOR 5TA (ID 55): agregar MG22- automáticamente.
+    if (productoId === 55 && !valor.startsWith('MG22-')) {
+      valor = `MG22-${valor}`;
     }
 
     series.push(valor);
@@ -7119,6 +7337,60 @@ if (volverRecepciones) {
         render();
       };
     }
+
+    // FILTROS DEL RESUMEN GENERAL DE COMPRAS
+const resumenDesde = c.querySelector('#resumen-compras-desde');
+const resumenHasta = c.querySelector('#resumen-compras-hasta');
+const resumenProveedor = c.querySelector('#resumen-compras-proveedor');
+const resumenProducto = c.querySelector('#resumen-compras-producto');
+const resumenEstado = c.querySelector('#resumen-compras-estado');
+const resumenActualizar = c.querySelector('#compras-resumen-actualizar');
+
+const refrescarResumenCompras = async () => {
+  await cargarResumenCompras();
+  render();
+};
+
+if (resumenDesde) {
+  resumenDesde.onchange = () => {
+    resumenComprasDesde = resumenDesde.value;
+    refrescarResumenCompras();
+  };
+}
+
+if (resumenHasta) {
+  resumenHasta.onchange = () => {
+    resumenComprasHasta = resumenHasta.value;
+    refrescarResumenCompras();
+  };
+}
+
+if (resumenProveedor) {
+  resumenProveedor.onchange = () => {
+    resumenComprasProveedor = resumenProveedor.value;
+    refrescarResumenCompras();
+  };
+}
+
+if (resumenProducto) {
+  resumenProducto.onchange = () => {
+    resumenComprasProducto = resumenProducto.value;
+    refrescarResumenCompras();
+  };
+}
+
+if (resumenEstado) {
+  resumenEstado.onchange = () => {
+    resumenComprasEstado = resumenEstado.value;
+    refrescarResumenCompras();
+  };
+}
+
+if (resumenActualizar) {
+  resumenActualizar.onclick = () => {
+    refrescarResumenCompras();
+  };
+}
 
    c.querySelectorAll('[data-compras-detalle]').forEach(btn => {
   btn.onclick = () => {
@@ -7452,9 +7724,23 @@ function aplicarRangoSeriesRecepcion(
       throw new Error('Completá Desde y Hasta en todos los rangos.');
     }
 
-    seriesGeneradas.push(
-      ...generarSeriesCorrelativas(rango.desde, rango.hasta)
+    let series = generarSeriesCorrelativas(
+      rango.desde,
+      rango.hasta
     );
+
+    // REGULADOR 5TA (ID 55): asegurar prefijo MG22-.
+    if (Number(productoId) === 55) {
+      series = series.map(serie => {
+        const valor = String(serie).trim().toUpperCase();
+
+        return valor.startsWith('MG22-')
+          ? valor
+          : `MG22-${valor}`;
+      });
+    }
+
+    seriesGeneradas.push(...series);
   });
 
   if (!seriesGeneradas.length) {

@@ -15326,13 +15326,62 @@ ${abierto && unidadEspecial ? `
       </div>
     `).join('')}
 
-    <button
+       <button
       type="button"
       class="btn chico btn-reservar-unidad"
       data-item-id="${i.id}"
       style="margin-top:8px">
       Guardar y reservar unidad
     </button>
+
+    ${esRegulador55 ? `
+      <div style="margin-top:14px;padding:12px;border:1px solid var(--borde);border-radius:8px;background:#f8fafc">
+        <b style="display:block;margin-bottom:8px">
+          Generar y reservar series consecutivas
+        </b>
+
+        <input
+          type="text"
+          class="lote-serie-inicio"
+          data-item-id="${i.id}"
+          placeholder="Serie inicial completa (MG22-1375901)"
+          style="width:100%;padding:9px;box-sizing:border-box">
+
+        <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+          <input
+            type="number"
+            class="lote-serie-cantidad"
+            data-item-id="${i.id}"
+            min="1"
+            max="${Math.max(0, Math.ceil(Number(i.cantidad) || 0) - unidadesDelItem.length)}"
+            value="${Math.max(0, Math.ceil(Number(i.cantidad) || 0) - unidadesDelItem.length)}"
+            placeholder="Cantidad"
+            style="width:110px;padding:9px">
+
+          <button
+            type="button"
+            class="btn sec chico btn-generar-lote"
+            data-item-id="${i.id}">
+            Generar vista previa
+          </button>
+        </div>
+
+        <div
+          class="lote-series-preview"
+          data-item-id="${i.id}"
+          style="margin-top:10px">
+        </div>
+
+        <button
+          type="button"
+          class="btn chico btn-confirmar-lote"
+          data-item-id="${i.id}"
+          disabled
+          style="margin-top:10px;background:var(--ok);opacity:.5">
+          Confirmar y reservar lote
+        </button>
+      </div>
+    ` : ''}
   </div>
 ` : ''}
 
@@ -15910,6 +15959,184 @@ console.log('Campo encontrado:', !!campo);
     });
   };
 });
+
+// Generar vista previa de series consecutivas para REGULADOR 5TA.
+c.querySelectorAll('.btn-generar-lote').forEach(btn => {
+  btn.onclick = () => {
+    const itemId = btn.dataset.itemId;
+
+    const inicio = c.querySelector(
+      `.lote-serie-inicio[data-item-id="${itemId}"]`
+    );
+
+    const cantidadCampo = c.querySelector(
+      `.lote-serie-cantidad[data-item-id="${itemId}"]`
+    );
+
+    const preview = c.querySelector(
+      `.lote-series-preview[data-item-id="${itemId}"]`
+    );
+
+    const confirmar = c.querySelector(
+      `.btn-confirmar-lote[data-item-id="${itemId}"]`
+    );
+
+    if (!inicio || !cantidadCampo || !preview || !confirmar) return;
+
+    confirmar.disabled = true;
+    confirmar.style.opacity = '.5';
+    confirmar.dataset.series = '';
+
+    const primera = inicio.value.trim().toUpperCase();
+    const cantidad = Number(cantidadCampo.value);
+    const maximo = Number(cantidadCampo.max);
+
+    const coincidencia = primera.match(/^MG22-(\d+)$/);
+
+    if (!coincidencia) {
+      preview.innerHTML =
+        '<div class="msg err">Ingresá la serie completa con formato MG22-1375901.</div>';
+      return;
+    }
+
+    if (
+      !Number.isInteger(cantidad) ||
+      cantidad <= 0 ||
+      cantidad > maximo
+    ) {
+      preview.innerHTML =
+        '<div class="msg err">La cantidad debe ser un entero positivo y no superar las unidades pendientes.</div>';
+      return;
+    }
+
+    const sufijo = coincidencia[1];
+    const numeroInicial = BigInt(sufijo);
+    const series = [];
+
+    for (let k = 0; k < cantidad; k++) {
+      const numero = (numeroInicial + BigInt(k))
+        .toString()
+        .padStart(sufijo.length, '0');
+
+      series.push('MG22-' + numero);
+    }
+
+    const disponibles = new Set(
+      (seriesDisponiblesPorProducto['55'] || [])
+        .map(x => String(x).trim().toUpperCase())
+    );
+
+    const noDisponibles = series.filter(x => !disponibles.has(x));
+
+    const filas = series.map(numero => {
+      const disponible = disponibles.has(numero);
+
+      return `
+        <div style="padding:5px 8px;border-bottom:1px solid #e5e7eb;display:flex;justify-content:space-between;gap:8px">
+          <span>${numero}</span>
+          <b style="color:${disponible ? 'var(--ok)' : 'var(--rojo)'}">
+            ${disponible ? 'Disponible' : 'No disponible'}
+          </b>
+        </div>
+      `;
+    }).join('');
+
+    preview.innerHTML = `
+      <b>Vista previa: ${series.length} series</b>
+      <div style="max-height:220px;overflow:auto;border:1px solid #ddd;border-radius:6px;margin-top:7px">
+        ${filas}
+      </div>
+      ${
+        noDisponibles.length
+          ? `<div class="msg err" style="margin-top:8px">
+              Hay ${noDisponibles.length} serie(s) que no están disponibles. No se puede confirmar el lote.
+            </div>`
+          : `<div class="msg" style="margin-top:8px">
+              Todas las series están disponibles. Podés confirmar la reserva.
+            </div>`
+      }
+    `;
+
+    if (noDisponibles.length) return;
+
+    confirmar.dataset.series = JSON.stringify(series);
+    confirmar.disabled = false;
+    confirmar.style.opacity = '1';
+  };
+});
+
+// Confirmar y reservar lote de REGULADOR 5TA.
+c.querySelectorAll('.btn-confirmar-lote').forEach(btn => {
+  btn.onclick = async () => {
+    const itemId = btn.dataset.itemId;
+
+    const seriesTexto = btn.dataset.series;
+
+    if (!seriesTexto) {
+      return err('Primero generá y validá la vista previa.');
+    }
+
+    let series;
+
+    try {
+      series = JSON.parse(seriesTexto);
+    } catch {
+      return err('No se pudo recuperar la lista de series.');
+    }
+
+    if (!Array.isArray(series) || !series.length) {
+      return err('El lote no contiene series.');
+    }
+
+    const item = itemPorId(itemId);
+
+    if (
+      !item ||
+      item.producto.trim().toUpperCase() !== 'REGULADOR 5TA'
+    ) {
+      return err('El lote no corresponde a un REGULADOR 5TA.');
+    }
+
+    if (!confirm(
+      `Vas a reservar ${series.length} REGULADOR(ES) 5TA.\n\n` +
+      `Desde: ${series[0]}\n` +
+      `Hasta: ${series[series.length - 1]}\n\n` +
+      `¿Confirmás la reserva?`
+    )) {
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Reservando lote…';
+
+    const { data, error: errorLote } = await sb.rpc(
+      'reservar_reguladores5ta_lote',
+      {
+        p_pedido_item_id: Number(itemId),
+        p_series: series
+      }
+    );
+
+    if (errorLote) {
+      btn.disabled = false;
+      btn.textContent = 'Confirmar y reservar lote';
+
+      return err(
+        'No se pudo reservar el lote: ' + esc(errorLote.message)
+      );
+    }
+
+    await detallePedidoDeposito(id);
+
+    const avisoActual = document.getElementById('aviso-dep');
+
+    if (avisoActual) {
+      avisoActual.innerHTML =
+        `<div class="msg">${Number(data)} regulador(es) reservados correctamente.</div>`;
+    }
+  };
+});
+
 // Guardar identificación y reservar unidad física.
 c.querySelectorAll('.btn-reservar-unidad').forEach(btn => {
   btn.onclick = async () => {

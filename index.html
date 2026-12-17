@@ -13165,58 +13165,55 @@ async function cargarHistorialBanco(cuentaId, contenedorId, nombreCuenta) {
   </div>
 </div>
 
+<div class="caja-datos-valor" hidden style="margin-top:12px">
+  <label>Titular / librador del valor</label>
+  <input class="caja-titular" maxlength="200"
+    placeholder="Nombre del titular">
+
+  <label>CUIT/CUIL del titular (opcional)</label>
+  <input class="caja-cuit" maxlength="20" placeholder="CUIT/CUIL">
+
+  <label>Número de cuenta del titular (opcional)</label>
+  <input class="caja-cuenta-titular" maxlength="100"
+    placeholder="Número de cuenta bancaria">
+
+  <label>Banco</label>
+  <input class="caja-banco" maxlength="120" placeholder="Banco emisor">
+
+  <div class="caja-numero-contenedor">
+    <label>Número de cheque</label>
+    <input class="caja-numero-cheque" maxlength="100"
+      placeholder="Número del cheque">
+  </div>
+
+  <div class="caja-echeq-contenedor" hidden>
+    <label>Identificador del e-cheq</label>
+    <input class="caja-identificador-echeq" maxlength="150"
+      placeholder="ID o número del e-cheq">
+  </div>
+
+  <label>Fecha de cobro</label>
+  <input class="caja-vencimiento" type="date">
+
+  <label>Observaciones del valor (opcional)</label>
+  <input class="caja-observaciones-valor" maxlength="300">
+</div>
+
 <div class="caja-datos-transferencia"
      hidden
      style="margin-top:12px;width:100%">
 
+  <label>Cuenta bancaria de destino</label>
+  <select class="caja-cuenta-destino" required>
+    <option value="">Seleccionar cuenta</option>
+  </select>
 
+  <label>Fecha de transferencia</label>
+  <input class="caja-fecha-transferencia" type="date" required>
 
-      <div class="caja-datos-valor" hidden style="margin-top:12px">
-        <label>Titular / librador del valor</label>
-        <input class="caja-titular" maxlength="200"
-          placeholder="Nombre del titular">
-
-        <label>CUIT/CUIL del titular (opcional)</label>
-<input class="caja-cuit" maxlength="20" placeholder="CUIT/CUIL">
-
-<label>Número de cuenta del titular (opcional)</label>
-<input class="caja-cuenta-titular" maxlength="100"
-  placeholder="Número de cuenta bancaria">
-
-<label>Banco</label>
-        <input class="caja-banco" maxlength="120" placeholder="Banco emisor">
-
-        <div class="caja-numero-contenedor">
-          <label>Número de cheque</label>
-          <input class="caja-numero-cheque" maxlength="100"
-            placeholder="Número del cheque">
-        </div>
-
-        <div class="caja-echeq-contenedor" hidden>
-          <label>Identificador del e-cheq</label>
-          <input class="caja-identificador-echeq" maxlength="150"
-            placeholder="ID o número del e-cheq">
-        </div>
-
-        <label>Fecha de cobro</label>
-        <input class="caja-vencimiento" type="date">
-
-                <label>Observaciones del valor (opcional)</label>
-        <input class="caja-observaciones-valor" maxlength="300">
-      </div>
-
-     
-        <label>Cuenta bancaria de destino</label>
-        <select class="caja-cuenta-destino" required>
-          <option value="">Seleccionar cuenta</option>
-        </select>
-
-        <label>Fecha de transferencia</label>
-        <input class="caja-fecha-transferencia" type="date" required>
-
-        <label>Referencia / comprobante (opcional)</label>
-        <input class="caja-referencia-transferencia" maxlength="200">
-      </div>
+  <label>Referencia / comprobante (opcional)</label>
+  <input class="caja-referencia-transferencia" maxlength="200">
+</div>
     `;
 
         const medio = fila.querySelector('.caja-medio');

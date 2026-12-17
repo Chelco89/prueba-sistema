@@ -2430,7 +2430,11 @@ function normalizarTextoRemito(texto) {
     .trim();
 }
 
-function obtenerDatosRemito() {
+
+function obtenerDatosRemito(
+  itemsBase = itemsRecepcionDirecta,
+  proveedorEsperado = null
+) {
   const texto = normalizarTextoRemito(textoRemitoReconocido);
 
   if (!texto) return null;
@@ -2448,62 +2452,132 @@ function obtenerDatosRemito() {
     return nombre && texto.includes(nombre);
   });
 
-  const articulos = itemsRecepcionDirecta.map(item => {
-    const descripcion = normalizarTextoRemito(item.descripcion);
+  const nombreEsperado = proveedorEsperado ||
+    proveedores.find(p =>
+      String(p.id) === String(proveedorRecepcionDirecta)
+    )?.nombre || '';
+
+  const articulos = (itemsBase || []).map(item => {
+    const descripcion = normalizarTextoRemito(
+      item.descripcion ?? item.descripcion_proveedor ?? ''
+    );
 
     let cantidadRemito = null;
+    // Buscar la cantidad en una fila de tabla del remito.
+const lineasRemito = textoRemitoReconocido
+  .split(/\r?\n/)
+  .map(linea => linea.trim())
+  .filter(Boolean);
 
-if (descripcion) {
-  const descripcionRegex = descripcion
-    .split(' ')
-    .map(parte => parte.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('\\s+');
+const descripcionNormalizada = normalizarTextoRemito(
+  item.descripcion ?? item.descripcion_proveedor ?? ''
+);
 
-  // Acepta cantidades antes de la descripción:
-  // 10 KIT 5+ SGV
-  // 10.00 KIT 5+ SGV (el OCR puede separar el decimal)
-  const expresionAntes = new RegExp(
-    '(\\d+(?:\\s+\\d{1,2})?)\\s+' + descripcionRegex,
-    'i'
-  );
+const codigoProveedor = normalizarTextoRemito(
+  item.codigo_proveedor ?? ''
+);
 
-  // También acepta cantidades después de la descripción:
-  // KIT 5+ SGV 10
-  // KIT 5+ SGV 10.00
-  const expresionDespues = new RegExp(
-    descripcionRegex + '\\s+(\\d+(?:\\s+\\d{1,2})?)',
-    'i'
-  );
+let cantidadPorFila = null;
 
-  const coincidenciaAntes = texto.match(expresionAntes);
-  const coincidenciaDespues = texto.match(expresionDespues);
+for (const linea of lineasRemito) {
+  const partes = linea
+    .split('|')
+    .map(parte => parte.trim());
 
-  const coincidencia = coincidenciaAntes || coincidenciaDespues;
+  if (partes.length < 3) continue;
 
-  if (coincidencia) {
-    const valor = coincidencia[1]
-      .replace(/\s+/g, '.')
-      .replace(',', '.');
+ const valorCantidad = partes[0].replace(/\s/g, '');
 
-    const cantidad = Number(valor);
+const cantidadNormalizada = valorCantidad.includes(',')
+  ? valorCantidad.replace(/\./g, '').replace(',', '.')
+  : /^\d{1,3}(?:\.\d{3})+$/.test(valorCantidad)
+    ? valorCantidad.replace(/\./g, '')
+    : valorCantidad;
 
-    if (Number.isFinite(cantidad)) {
-      cantidadRemito = cantidad;
-    }
+const cantidadDetectada = Number(cantidadNormalizada);
+
+  if (!Number.isFinite(cantidadDetectada)) continue;
+
+  const codigoDetectado = normalizarTextoRemito(partes[1]);
+  const descripcionDetectada = normalizarTextoRemito(partes.slice(2).join(' '));
+
+  const coincideCodigo = codigoProveedor &&
+    codigoDetectado.includes(codigoProveedor);
+
+  const coincideDescripcion = descripcionNormalizada &&
+    (
+      descripcionDetectada.includes(descripcionNormalizada) ||
+      descripcionNormalizada.includes(descripcionDetectada)
+    );
+
+  if (coincideCodigo || coincideDescripcion) {
+    cantidadPorFila = cantidadDetectada;
+    break;
   }
 }
+
+if (cantidadPorFila !== null) {
+  cantidadRemito = cantidadPorFila;
+}
+
+    if (descripcion) {
+      const descripcionRegex = descripcion
+        .split(' ')
+        .map(parte =>
+          parte.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        )
+        .join('\\s+');
+
+      const expresionAntes = new RegExp(
+        '(\\d+(?:\\s+\\d{1,2})?)\\s+' +
+        descripcionRegex,
+        'i'
+      );
+
+      const expresionDespues = new RegExp(
+        descripcionRegex +
+        '\\s+(\\d+(?:\\s+\\d{1,2})?)',
+        'i'
+      );
+
+      const coincidencia =
+        texto.match(expresionAntes) ||
+        texto.match(expresionDespues);
+
+      if (coincidencia) {
+        const valor = coincidencia[1]
+          .replace(/\s+/g, '.')
+          .replace(',', '.');
+
+        const cantidad = Number(valor);
+
+        if (Number.isFinite(cantidad)) {
+          cantidadRemito = cantidad;
+        }
+      }
+    }
+
+    const esOrden = item.descripcion_proveedor !== undefined;
+
+    const cantidadRecepcion = esOrden
+      ? Number(datosRecepcionOrden[item.id]?.cantidad || 0)
+      : Number(item.cantidad || 0);
+
     const archivos = item.archivosExcel || [];
 
-    const filasPorArchivo = archivos.map(archivo => ({
-      nombre: archivo.nombre,
-      filas: (archivo.filas || []).length
-    }));
-
     return {
-      descripcion: item.descripcion,
-      cantidadRecepcion: Number(item.cantidad),
+      itemId: item.id ?? null,
+      descripcion: item.descripcion ??
+        item.descripcion_proveedor ?? '',
+      cantidadRecepcion,
+      cantidadPendiente: esOrden
+        ? Number(item.cantidad_pendiente || 0)
+        : null,
       cantidadRemito,
-      archivos: filasPorArchivo
+      archivos: archivos.map(archivo => ({
+        nombre: archivo.nombre,
+        filas: (archivo.filas || []).length
+      }))
     };
   });
 
@@ -2517,11 +2591,7 @@ if (descripcion) {
       : '',
     proveedorCoincide: Boolean(proveedorEncontrado) &&
       normalizarTextoRemito(proveedorEncontrado.nombre) ===
-      normalizarTextoRemito(
-        proveedores.find(p =>
-          String(p.id) === String(proveedorRecepcionDirecta)
-        )?.nombre
-      ),
+      normalizarTextoRemito(nombreEsperado),
     articulos
   };
 }
@@ -2601,8 +2671,28 @@ function renderConfirmacionDatosRemito() {
   `;
 }
 
-function renderComparacionRemito() {
-  const datos = obtenerDatosRemito();
+function renderComparacionRemito(
+  itemsBase = itemsRecepcionDirecta,
+  datosGuardados = null
+) {
+  const datos = datosGuardados || obtenerDatosRemito(itemsBase);
+  const esOrdenCompra = Boolean(datosGuardados);
+
+const numeroEsperado = esOrdenCompra
+  ? (remitoOrden.numero || '')
+  : numeroRemitoDirecto;
+
+const fechaEsperada = esOrdenCompra
+  ? (remitoOrden.fecha || '')
+  : fechaRemitoDirecto;
+  const articulosComparacion = esOrdenCompra
+  ? datos.articulos.map(item => ({
+      ...item,
+      cantidadRecepcion: Number(
+        datosRecepcionOrden[item.itemId]?.cantidad || 0
+      )
+    }))
+  : datos.articulos;
 
   if (!datos) return '';
 
@@ -2632,8 +2722,8 @@ function renderComparacionRemito() {
         ${
           datos.numero
             ? estado(
-                !numeroRemitoDirecto ||
-                numeroRemitoDirecto.replace(/\D/g, '') === datos.numero,
+                !numeroEsperado ||
+                numeroEsperado.replace(/\D/g, '') === datos.numero,
                 'Número'
               )
             : ''
@@ -2648,8 +2738,8 @@ function renderComparacionRemito() {
         ${
           datos.fecha
             ? estado(
-                !fechaRemitoDirecto ||
-                fechaRemitoDirecto === datos.fecha,
+                !fechaEsperada ||
+                fechaEsperada === datos.fecha,
                 'Fecha'
               )
             : ''
@@ -2679,7 +2769,7 @@ function renderComparacionRemito() {
           </thead>
 
           <tbody>
-            ${datos.articulos.map(item => {
+            ${articulosComparacion.map(item => {
               const coincide =
                 item.cantidadRemito !== null &&
                 item.cantidadRemito === item.cantidadRecepcion;
@@ -2719,7 +2809,7 @@ function renderComparacionRemito() {
               `;
             }).join('')}
 
-            ${!datos.articulos.length ? `
+           ${!articulosComparacion.length ? `
               <tr>
                 <td colspan="5" class="vacio">
                   Primero agregá los artículos de la recepción.
@@ -2991,7 +3081,7 @@ function renderRecepcionDirecta() {
         
     ${renderConfirmacionDatosRemito()}
 
-${renderComparacionRemito()}
+${renderComparacionRemito(itemsRecepcionDirecta)}
 
     <hr style="margin:22px 0">
 
@@ -3393,7 +3483,7 @@ function obtenerConfiguracionIdentificacion(productoId) {
   }
 
   // Cilindros: una serie interna, sin código exterior
-  const cilindros = [4, 5, 6, 7, 10, 11, 12, 13, 14];
+ const cilindros = [4, 5, 6, 7, 10, 11, 12, 13, 14, 56];
 
   if (cilindros.includes(id)) {
     return {
@@ -3553,6 +3643,14 @@ function renderDetalleRecepcion() {
     </p>
   `}
 </section>
+
+    ${remitoOrden.datosPendientes
+      ? renderComparacionRemito(
+          itemsPendientes,
+          remitoOrden.datosPendientes
+        )
+      : ''}
+
     <p><strong>Estado:</strong> ${escapar(o.estado.toUpperCase())}</p>
 
     <h4>Artículos pendientes de recibir</h4>
@@ -3651,6 +3749,10 @@ function renderDetalleRecepcion() {
 
   const unidadesNecesarias =
     cantidad * Number(comp.cantidad_por_articulo);
+    const rangosSeries =
+  datosItem.rangosSeries?.[productoId] || [];
+  const archivosExcel =
+  datosItem.archivosExcel?.[productoId] || [];
 
   if (!configuracion) {
     return `
@@ -3665,10 +3767,270 @@ function renderDetalleRecepcion() {
 
   return `
     <div style="margin-top:12px">
-      <strong>
-        ${escapar(comp.producto_nombre_snapshot)}
-        — ${unidadesNecesarias} unidad(es) a identificar
-      </strong>
+     <strong>
+  ${escapar(comp.producto_nombre_snapshot)}
+  — ${unidadesNecesarias} unidad(es) a identificar
+</strong>
+
+<div style="
+  margin-top:12px;
+  padding:12px;
+  border:1px solid #999;
+  border-radius:6px;
+">
+  <strong>Importar series desde Excel</strong>
+
+  <p style="margin:6px 0">
+    Seleccioná uno o varios archivos Excel con las series de este componente.
+  </p>
+
+  <input
+    type="file"
+    accept=".xlsx,.xls,.csv"
+    multiple
+    data-recepcion-excel-componente
+    data-item-id="${i.id}"
+    data-producto-id="${productoId}"
+  >
+
+ <small>
+  Los archivos se leen y quedan preparados para revisar antes de aplicarlos.
+</small>
+
+${archivosExcel.map((archivo, archivoIndex) => {
+  archivo.columnasAsignadas = archivo.columnasAsignadas || {
+    exterior: '',
+    serie1: '',
+    serie2: ''
+  };
+
+  const opcionesColumna = (seleccionada) => `
+    <option value="">Seleccionar columna</option>
+    ${archivo.columnas.map(columna => `
+      <option
+        value="${escapar(columna)}"
+        ${seleccionada === columna ? 'selected' : ''}
+      >
+        ${escapar(columna)}
+      </option>
+    `).join('')}
+  `;
+
+  return `
+    <div style="
+      margin-top:12px;
+      padding:10px;
+      border:1px solid #ccc;
+      border-radius:6px;
+    ">
+      <strong>${escapar(archivo.nombre)}</strong>
+
+      <div style="
+        display:grid;
+        grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+        gap:10px;
+        margin-top:10px;
+      ">
+
+            ${Array.from(
+          { length: configuracion.cantidadSeries },
+          (_, n) => {
+            const tipo = `serie${n + 1}`;
+
+            return `
+              <label>
+                <small>Serie interna ${n + 1}</small>
+                <select
+                  data-recepcion-excel-columna
+                  data-item-id="${i.id}"
+                  data-producto-id="${productoId}"
+                  data-archivo="${archivoIndex}"
+                  data-tipo="${tipo}"
+                  style="width:100%"
+                >
+                  ${opcionesColumna(archivo.columnasAsignadas[tipo])}
+                </select>
+              </label>
+            `;
+          }
+        ).join('')}
+
+          </div>
+
+      <div style="margin-top:12px">
+        <strong>Vista previa de datos detectados</strong>
+
+        <p>
+          ${archivo.filas.length} fila(s) encontradas.
+          Se muestran hasta las primeras 8.
+        </p>
+
+        <div style="overflow-x:auto">
+          <table class="tabla">
+            <thead>
+              <tr>
+               
+                ${Array.from(
+                  { length: configuracion.cantidadSeries },
+                  (_, n) => `<th>Serie interna ${n + 1}</th>`
+                ).join('')}
+              </tr>
+            </thead>
+
+            <tbody>
+              ${archivo.filas.slice(0, 8).map(fila => `
+                <tr>
+              
+                  ${Array.from(
+                    { length: configuracion.cantidadSeries },
+                    (_, n) => {
+                      const campo = `serie${n + 1}`;
+                      const columna = archivo.columnasAsignadas[campo];
+
+                      return `
+                        <td>
+                          ${escapar(columna ? fila[columna] || '' : '')}
+                        </td>
+                      `;
+                    }
+                  ).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+           </div>
+
+      <button
+        type="button"
+        class="btn-principal"
+        data-recepcion-excel-aplicar
+        data-item-id="${i.id}"
+        data-producto-id="${productoId}"
+        data-archivo="${archivoIndex}"
+        data-cantidad="${unidadesNecesarias}"
+        style="margin-top:12px"
+      >
+        APLICAR SERIES DE ESTE EXCEL
+      </button>
+    </div>
+  `;
+}).join('')}
+</div>
+
+<div
+  style="margin-top:12px;padding:12px;border:1px dashed #999;border-radius:6px"
+>
+  <strong>Carga por rangos de series</strong>
+  <p style="margin:6px 0">
+    Podés agregar varios rangos y combinarlos con la carga manual o Excel.
+  </p>
+
+ <div
+  data-recepcion-rangos
+  data-item-id="${i.id}"
+  data-producto-id="${productoId}"
+>
+  ${rangosSeries.length ? rangosSeries.map((rango, indice) => `
+    <div style="
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(160px,1fr));
+      gap:8px;
+      align-items:end;
+      margin-top:10px;
+      padding:10px;
+      border:1px solid #ccc;
+      border-radius:6px;
+    ">
+      <label>
+        <small>Desde</small>
+        <input
+          type="text"
+          value="${escapar(rango.desde)}"
+          data-recepcion-rango
+          data-item-id="${i.id}"
+          data-producto-id="${productoId}"
+          data-indice="${indice}"
+          data-campo="desde"
+          placeholder="MG22-0001"
+          style="width:100%"
+        >
+      </label>
+
+      <label>
+        <small>Hasta</small>
+        <input
+          type="text"
+          value="${escapar(rango.hasta)}"
+          data-recepcion-rango
+          data-item-id="${i.id}"
+          data-producto-id="${productoId}"
+          data-indice="${indice}"
+          data-campo="hasta"
+          placeholder="MG22-0010"
+          style="width:100%"
+        >
+      </label>
+      ${configuracion.cantidadSeries > 1 ? `
+        <label>
+          <small>Corresponde a</small>
+          <select
+            data-recepcion-rango-campo
+            data-item-id="${i.id}"
+            data-producto-id="${productoId}"
+            data-indice="${indice}"
+          >
+            ${Array.from(
+              { length: configuracion.cantidadSeries },
+              (_, n) => `
+                <option
+                  value="serie${n + 1}"
+                  ${(rango.campo || 'serie1') === `serie${n + 1}` ? 'selected' : ''}
+                >
+                  Serie interna ${n + 1}
+                </option>
+              `
+            ).join('')}
+          </select>
+        </label>
+      ` : ''}
+
+      <button
+        type="button"
+        class="btn-secundario"
+        data-recepcion-quitar-rango
+        data-item-id="${i.id}"
+        data-producto-id="${productoId}"
+        data-indice="${indice}"
+      >
+        QUITAR
+      </button>
+    </div>
+  `).join('') : `
+    <p class="vacio">Todavía no hay rangos cargados.</p>
+  `}
+</div>
+  <button
+    type="button"
+    class="btn-secundario"
+    data-recepcion-agregar-rango
+    data-item-id="${i.id}"
+    data-producto-id="${productoId}"
+    data-cantidad="${unidadesNecesarias}"
+  >
+    + AGREGAR RANGO
+  </button>
+</div>
+<button
+  type="button"
+  class="btn-principal"
+  data-recepcion-aplicar-rangos
+  data-item-id="${i.id}"
+  data-producto-id="${productoId}"
+  data-cantidad="${unidadesNecesarias}"
+>
+  APLICAR RANGOS
+</button>
 
       ${Array.from({ length: unidadesNecesarias }, (_, index) => {
         const numeroUnidad = index + 1;
@@ -4325,10 +4687,10 @@ async function procesarExcelRecepcion(archivo) {
       /^serie\d+(?:_\d+)?$/i.test(String(valor).trim())
     ).length;
 
-    if (cantidadSeries >= 2) {
-      filaEncabezados = i;
-      break;
-    }
+ if (cantidadSeries >= 1) {
+  filaEncabezados = i;
+  break;
+}
   }
 
   if (filaEncabezados < 0) {
@@ -4631,10 +4993,38 @@ async function leerRemitoPDF(archivo) {
 
     const contenido = await pagina.getTextContent();
 
-    const textoPagina = contenido.items
-      .map(item => item.str || '')
-      .join(' ')
-      .trim();
+  const elementos = contenido.items
+  .filter(item => item.str && item.str.trim())
+  .map(item => ({
+    texto: item.str.trim(),
+    x: item.transform[4],
+    y: item.transform[5]
+  }));
+
+const renglones = [];
+
+elementos.forEach(item => {
+  let renglon = renglones.find(r =>
+    Math.abs(r.y - item.y) < 3
+  );
+
+  if (!renglon) {
+    renglon = { y: item.y, elementos: [] };
+    renglones.push(renglon);
+  }
+
+  renglon.elementos.push(item);
+});
+
+const textoPagina = renglones
+  .sort((a, b) => b.y - a.y)
+  .map(r => r.elementos
+    .sort((a, b) => a.x - b.x)
+    .map(item => item.texto)
+    .join(' | ')
+  )
+  .join('\n')
+  .trim();
 
     if (textoPagina.length > 30) {
       textoCompleto += `\n\nPÁGINA ${paginaNumero}\n${textoPagina}`;
@@ -4974,6 +5364,9 @@ const zona = c.querySelector('#compras-mensaje');
 
         try {
           const texto = await procesarArchivoRemito(archivo);
+          console.log('========== TEXTO COMPLETO DEL REMITO ==========');
+console.log(texto);
+console.log('========== FIN DEL REMITO ==========');
 
           if (!texto.trim()) {
             throw new Error(
@@ -5672,7 +6065,16 @@ if (archivoRemitoOrden) {
 
   console.log('RESULTADO DEL LECTOR:', textoRemitoReconocido);
 
-  const datos = obtenerDatosRemito();
+const orden = ordenRecepcionSeleccionada;
+const itemsPendientes = (orden?.items || []).filter(
+  item => Number(item.cantidad_pendiente || 0) > 0
+);
+
+const datos = obtenerDatosRemito(
+  itemsPendientes,
+  orden?.proveedor || ''
+);
+
 console.log('DATOS DETECTADOS:', datos);
 
       if (!datos) {
@@ -5756,10 +6158,51 @@ if (confirmarDatosRemitoOrden) {
     if (datos.numero) {
       remitoOrden.numero = datos.numero;
     }
-
     if (datos.fecha) {
-      remitoOrden.fecha = datos.fecha;
-    }
+  remitoOrden.fecha = datos.fecha;
+}
+
+ // Proponer las cantidades detectadas en el remito.
+let cantidadesAplicadas = 0;
+
+(datos.articulos || []).forEach(articulo => {
+  if (
+    articulo.itemId === null ||
+    articulo.cantidadRemito === null
+  ) {
+    return;
+  }
+
+  const itemOrden = orden.items.find(
+    item => Number(item.id) === Number(articulo.itemId)
+  );
+
+  if (!itemOrden) return;
+
+  const cantidadDetectada = Number(articulo.cantidadRemito);
+  const cantidadPendiente = Number(itemOrden.cantidad_pendiente || 0);
+
+  if (
+    !Number.isFinite(cantidadDetectada) ||
+    cantidadDetectada <= 0 ||
+    cantidadDetectada > cantidadPendiente
+  ) {
+    return;
+  }
+
+  if (!datosRecepcionOrden[itemOrden.id]) {
+    datosRecepcionOrden[itemOrden.id] = {};
+  }
+
+  datosRecepcionOrden[itemOrden.id].cantidad = cantidadDetectada;
+
+  cantidadesAplicadas++;
+});
+
+console.log(
+  'Cantidades propuestas desde el remito:',
+  cantidadesAplicadas
+);
 
     remitoOrden.datosPendientes = null;
     render();
@@ -5834,6 +6277,440 @@ c.querySelectorAll('[data-recepcion-cantidad]').forEach(input => {
         : 0;
 
     render();
+  };
+});
+
+// IMPORTAR EXCEL POR COMPONENTE EN RECEPCIÓN DE OC
+c.querySelectorAll('[data-recepcion-excel-componente]').forEach(input => {
+  input.onchange = async () => {
+    const itemId = input.dataset.itemId;
+    const productoId = input.dataset.productoId;
+    const archivos = Array.from(input.files || []);
+
+    if (!archivos.length) return;
+
+    input.disabled = true;
+
+    try {
+      datosRecepcionOrden[itemId] =
+        datosRecepcionOrden[itemId] || {};
+
+      datosRecepcionOrden[itemId].archivosExcel =
+        datosRecepcionOrden[itemId].archivosExcel || {};
+
+      datosRecepcionOrden[itemId].archivosExcel[productoId] =
+        datosRecepcionOrden[itemId].archivosExcel[productoId] || [];
+
+      for (const archivo of archivos) {
+        const resultado = await procesarExcelRecepcion(archivo);
+
+        datosRecepcionOrden[itemId]
+          .archivosExcel[productoId].push(resultado);
+      }
+
+      render();
+
+    } catch (error) {
+      input.disabled = false;
+
+      mostrarError(
+        error.message || 'No se pudieron importar los archivos Excel.'
+      );
+    }
+  };
+});
+
+// ASIGNAR COLUMNAS DE EXCEL EN RECEPCIÓN DE OC
+c.querySelectorAll('[data-recepcion-excel-columna]').forEach(select => {
+  select.onchange = () => {
+    const itemId = select.dataset.itemId;
+    const productoId = select.dataset.productoId;
+    const archivoIndex = Number(select.dataset.archivo);
+    const tipo = select.dataset.tipo;
+
+    const datosItem = datosRecepcionOrden[itemId];
+
+    const archivo =
+      datosItem?.archivosExcel?.[productoId]?.[archivoIndex];
+
+    if (!archivo) return;
+
+    archivo.columnasAsignadas =
+      archivo.columnasAsignadas || {
+        exterior: '',
+        serie1: '',
+        serie2: ''
+      };
+
+    archivo.columnasAsignadas[tipo] = select.value;
+
+    render();
+  };
+});
+
+
+// APLICAR SERIES DE EXCEL EN RECEPCIÓN DE OC
+c.querySelectorAll('[data-recepcion-excel-aplicar]').forEach(boton => {
+  boton.onclick = () => {
+    const itemId = boton.dataset.itemId;
+    const productoId = boton.dataset.productoId;
+    const archivoIndex = Number(boton.dataset.archivo);
+    const cantidad = Number(boton.dataset.cantidad);
+
+    const datosItem = datosRecepcionOrden[itemId];
+
+    const archivo =
+      datosItem?.archivosExcel?.[productoId]?.[archivoIndex];
+
+    if (!archivo) {
+      mostrarError('No se encontró el archivo Excel seleccionado.');
+      return;
+    }
+
+    const configuracion =
+      obtenerConfiguracionIdentificacion(Number(productoId));
+
+    if (!configuracion) {
+      mostrarError('El componente no tiene configuración de identificación.');
+      return;
+    }
+
+    const campos = [];
+
+  // El código exterior es opcional en el Excel.
+// Las series internas sí se seleccionan según el componente.
+
+    for (let n = 1; n <= configuracion.cantidadSeries; n++) {
+      campos.push(`serie${n}`);
+    }
+
+    const columnas = archivo.columnasAsignadas || {};
+
+    for (const campo of campos) {
+      if (!columnas[campo]) {
+        mostrarError(`Falta seleccionar la columna correspondiente a ${campo}.`);
+        return;
+      }
+    }
+
+    const filasPreparadas = (archivo.filas || [])
+      .map(fila => {
+        const identificacion = {};
+
+        campos.forEach(campo => {
+          identificacion[campo] =
+            String(fila[columnas[campo]] || '')
+              .trim()
+              .toUpperCase();
+        });
+
+        return identificacion;
+      })
+      .filter(identificacion =>
+        campos.some(campo => identificacion[campo] !== '')
+      );
+
+    if (!filasPreparadas.length) {
+      mostrarError('El Excel no contiene identificaciones para aplicar.');
+      return;
+    }
+
+    const identificaciones =
+      datosItem.identificaciones?.[productoId] || {};
+
+    // Trabajamos primero sobre una copia para no aplicar datos
+    // si alguna fila presenta conflictos.
+const copia = JSON.parse(JSON.stringify(identificaciones));
+
+// Todas las columnas obligatorias deben tener datos.
+if (filasPreparadas.some(identificacion =>
+  campos.some(campo => !identificacion[campo])
+)) {
+  mostrarError(
+    'Hay filas incompletas en el Excel. No se aplicaron cambios.'
+  );
+  return;
+}
+
+    const valoresNuevos = new Set();
+    let unidadesCompletadas = 0;
+
+    for (const identificacion of filasPreparadas) {
+      const valoresFila = campos
+        .map(campo => ({
+          campo,
+          valor: identificacion[campo]
+        }))
+        .filter(dato => dato.valor);
+
+      if (!valoresFila.length) continue;
+
+      // Buscar una unidad donde los datos del Excel puedan
+      // completar campos vacíos o coincidir con los ya cargados.
+      let unidadEncontrada = null;
+
+     const unidadesOrdenadas = Array.from(
+  { length: cantidad },
+  (_, indice) => indice + 1
+).sort((a, b) => {
+  const datosA = copia[a] || {};
+  const datosB = copia[b] || {};
+
+  const cargadosA = campos.filter(campo =>
+    String(datosA[campo] || '').trim()
+  ).length;
+
+  const cargadosB = campos.filter(campo =>
+    String(datosB[campo] || '').trim()
+  ).length;
+
+  return cargadosB - cargadosA || a - b;
+});
+
+for (const unidad of unidadesOrdenadas) {
+        const actual = copia[unidad] || {};
+
+        const compatible = valoresFila.every(({ campo, valor }) => {
+          const existente = String(actual[campo] || '')
+            .trim()
+            .toUpperCase();
+
+          return !existente || existente === valor;
+        });
+
+        const tieneCampoParaCompletar = valoresFila.some(({ campo }) =>
+          !String(actual[campo] || '').trim()
+        );
+        const unidadTieneOtrasIdentificaciones = campos.some(campo => {
+  const valor = String(actual[campo] || '').trim();
+  return valor && !valoresFila.some(dato =>
+    dato.campo === campo &&
+    dato.valor === valor.toUpperCase()
+  );
+});
+
+if (
+  compatible &&
+  tieneCampoParaCompletar &&
+  !unidadTieneOtrasIdentificaciones
+) {
+  const duplicadoEnOtraUnidad = valoresFila.some(({ campo, valor }) => {
+    if (String(actual[campo] || '').trim().toUpperCase() === valor) {
+      return false;
+    }
+
+    return Object.entries(copia).some(([numero, otraUnidad]) => {
+      if (Number(numero) === unidad) return false;
+
+      return campos.some(otroCampo =>
+        String(otraUnidad?.[otroCampo] || '')
+          .trim()
+          .toUpperCase() === valor
+      );
+    });
+  });
+
+  if (!duplicadoEnOtraUnidad) {
+    unidadEncontrada = unidad;
+    break;
+  }
+}
+      }
+
+      if (!unidadEncontrada) {
+        mostrarError(
+          'No hay una unidad compatible para completar una de las filas del Excel. No se aplicaron cambios.'
+        );
+        return;
+      }
+
+      copia[unidadEncontrada] = copia[unidadEncontrada] || {};
+
+      for (const { campo, valor } of valoresFila) {
+        const existente = String(copia[unidadEncontrada][campo] || '')
+          .trim()
+          .toUpperCase();
+
+        if (!existente) {
+ const duplicadoEnOtraUnidad = Object.entries(copia).some(
+  ([numero, otraUnidad]) =>
+    campos.some(otroCampo => {
+      const valorOtro = String(otraUnidad?.[otroCampo] || '')
+        .trim()
+        .toUpperCase();
+
+      if (!valorOtro || valorOtro !== valor) return false;
+
+      return (
+        Number(numero) !== Number(unidadEncontrada) ||
+        otroCampo !== campo
+      );
+    })
+);
+
+if (
+  duplicadoEnOtraUnidad ||
+  valoresNuevos.has(valor)
+) {
+  mostrarError(
+    `La identificación ${valor} está repetida. No se aplicaron cambios.`
+  );
+  return;
+}
+
+          valoresNuevos.add(valor);
+          copia[unidadEncontrada][campo] = valor;
+        }
+      }
+
+      unidadesCompletadas++;
+    }
+
+    datosItem.identificaciones =
+      datosItem.identificaciones || {};
+
+    datosItem.identificaciones[productoId] = copia;
+
+    mostrarMensaje?.(
+      `Se aplicaron ${unidadesCompletadas} fila(s) del Excel.`
+    );
+
+    render();
+  };
+});
+
+// AGREGAR RANGOS DE SERIES EN RECEPCIÓN DE OC
+c.querySelectorAll('[data-recepcion-agregar-rango]').forEach(boton => {
+  boton.onclick = () => {
+    const itemId = boton.dataset.itemId;
+    const productoId = boton.dataset.productoId;
+
+    datosRecepcionOrden[itemId] =
+      datosRecepcionOrden[itemId] || {};
+
+    datosRecepcionOrden[itemId].rangosSeries =
+      datosRecepcionOrden[itemId].rangosSeries || {};
+
+    datosRecepcionOrden[itemId].rangosSeries[productoId] =
+      datosRecepcionOrden[itemId].rangosSeries[productoId] || [];
+
+    datosRecepcionOrden[itemId].rangosSeries[productoId].push({
+      desde: '',
+      hasta: ''
+    });
+
+    render();
+  };
+});
+
+// EDITAR RANGOS DE SERIES EN RECEPCIÓN DE OC
+c.querySelectorAll('[data-recepcion-rango]').forEach(input => {
+  input.oninput = () => {
+    const itemId = input.dataset.itemId;
+    const productoId = input.dataset.productoId;
+    const indice = Number(input.dataset.indice);
+    const campo = input.dataset.campo;
+
+    const rangos =
+      datosRecepcionOrden[itemId]
+        ?.rangosSeries?.[productoId];
+
+    if (!rangos || !rangos[indice]) return;
+
+    rangos[indice][campo] = input.value.trim().toUpperCase();
+  };
+});
+// SELECCIONAR SERIE INTERNA PARA CADA RANGO
+c.querySelectorAll('[data-recepcion-rango-campo]').forEach(select => {
+  select.onchange = () => {
+    const itemId = select.dataset.itemId;
+    const productoId = select.dataset.productoId;
+    const indice = Number(select.dataset.indice);
+
+    const rango =
+      datosRecepcionOrden[itemId]
+        ?.rangosSeries?.[productoId]?.[indice];
+
+    if (!rango) return;
+
+    rango.campo = select.value;
+  };
+});
+
+// QUITAR RANGOS DE SERIES EN RECEPCIÓN DE OC
+c.querySelectorAll('[data-recepcion-quitar-rango]').forEach(boton => {
+  boton.onclick = () => {
+    const itemId = boton.dataset.itemId;
+    const productoId = boton.dataset.productoId;
+    const indice = Number(boton.dataset.indice);
+
+    const rangos =
+      datosRecepcionOrden[itemId]
+        ?.rangosSeries?.[productoId];
+
+    if (!rangos) return;
+
+    rangos.splice(indice, 1);
+    render();
+  };
+});
+
+// APLICAR RANGOS DE SERIES EN RECEPCIÓN DE OC
+c.querySelectorAll('[data-recepcion-aplicar-rangos]').forEach(boton => {
+  boton.onclick = () => {
+    const itemId = boton.dataset.itemId;
+    const productoId = boton.dataset.productoId;
+    const cantidad = Number(boton.dataset.cantidad);
+
+    try {
+      const datosItem = datosRecepcionOrden[itemId] || {};
+      const rangos = datosItem.rangosSeries?.[productoId] || [];
+
+    const campos = [
+  ...new Set(rangos.map(r => r.campo || 'serie1'))
+];
+
+const rangosAplicados =
+  datosItem.rangosAplicados?.[productoId] || {};
+
+Object.keys(rangosAplicados).forEach(campoAnterior => {
+  if (!campos.includes(campoAnterior)) {
+    rangosAplicados[campoAnterior].forEach(registro => {
+      const unidad =
+        datosItem.identificaciones?.[productoId]?.[registro.unidad];
+
+      if (unidad && unidad[campoAnterior] === registro.valor) {
+        delete unidad[campoAnterior];
+      }
+    });
+
+    delete rangosAplicados[campoAnterior];
+  }
+});
+
+      if (!campos.length) {
+        throw new Error('Agregá al menos un rango.');
+      }
+
+      let totalAplicadas = 0;
+
+      campos.forEach(campo => {
+        totalAplicadas += aplicarRangoSeriesRecepcion(
+          itemId,
+          productoId,
+          campo,
+          cantidad
+        );
+      });
+
+      render();
+
+      mostrarExito(
+        `Se aplicaron ${totalAplicadas} series correctamente.`
+      );
+    } catch (error) {
+      mostrarError(error.message || 'No se pudieron aplicar los rangos.');
+    }
   };
 });
 
@@ -6493,6 +7370,145 @@ if (imprimir) {
     }
   }
 
+function generarSeriesCorrelativas(desde, hasta) {
+  const inicio = String(desde || '').trim().toUpperCase();
+  const fin = String(hasta || '').trim().toUpperCase();
+
+  const regex = /^(.*?)(\d+)$/;
+
+  const matchInicio = inicio.match(regex);
+  const matchFin = fin.match(regex);
+
+  if (!matchInicio || !matchFin) {
+    throw new Error(
+      'Las series deben terminar en un número. Ejemplo: MG22-0001.'
+    );
+  }
+
+  const prefijoInicio = matchInicio[1];
+  const prefijoFin = matchFin[1];
+
+  if (prefijoInicio !== prefijoFin) {
+    throw new Error(
+      'El inicio y el final deben tener el mismo prefijo y formato.'
+    );
+  }
+
+  const numeroInicio = Number(matchInicio[2]);
+  const numeroFin = Number(matchFin[2]);
+
+  if (numeroFin < numeroInicio) {
+    throw new Error(
+      'La serie Hasta no puede ser menor que la serie Desde.'
+    );
+  }
+
+  const cantidad = numeroFin - numeroInicio + 1;
+
+  if (cantidad > 5000) {
+    throw new Error('El rango supera el máximo permitido de 5000 series.');
+  }
+
+  const ancho = matchInicio[2].length;
+
+  return Array.from({ length: cantidad }, (_, index) =>
+    prefijoInicio + String(numeroInicio + index).padStart(ancho, '0')
+  );
+}
+
+function aplicarRangoSeriesRecepcion(
+  itemId,
+  productoId,
+  campo,
+  unidadesNecesarias
+) {
+  const datosItem = datosRecepcionOrden[itemId] || {};
+  const rangos = (datosItem.rangosSeries?.[productoId] || [])
+    .filter(r => (r.campo || 'serie1') === campo);
+
+  const identificaciones =
+    datosItem.identificaciones?.[productoId] || {};
+
+  const aplicadosPorProducto =
+    datosItem.rangosAplicados =
+    datosItem.rangosAplicados || {};
+
+  const aplicadosPorCampo =
+    aplicadosPorProducto[productoId] =
+    aplicadosPorProducto[productoId] || {};
+
+  // Retirar solamente las series que había generado este rango.
+  (aplicadosPorCampo[campo] || []).forEach(registro => {
+    const actual = identificaciones[registro.unidad];
+
+    if (actual && actual[campo] === registro.valor) {
+      delete actual[campo];
+    }
+  });
+
+  const seriesGeneradas = [];
+
+  rangos.forEach(rango => {
+    if (!rango.desde || !rango.hasta) {
+      throw new Error('Completá Desde y Hasta en todos los rangos.');
+    }
+
+    seriesGeneradas.push(
+      ...generarSeriesCorrelativas(rango.desde, rango.hasta)
+    );
+  });
+
+  if (!seriesGeneradas.length) {
+    throw new Error('Completá al menos un rango para esta serie interna.');
+  }
+
+  if (new Set(seriesGeneradas).size !== seriesGeneradas.length) {
+    throw new Error('Hay series repetidas entre los rangos.');
+  }
+
+  const unidadesLibres = [];
+
+  for (let numero = 1; numero <= unidadesNecesarias; numero++) {
+    const actual = identificaciones[numero] || {};
+
+    if (!String(actual[campo] || '').trim()) {
+      unidadesLibres.push(numero);
+    }
+  }
+
+  if (seriesGeneradas.length > unidadesLibres.length) {
+    throw new Error(
+      `Hay ${unidadesLibres.length} unidades libres para ${campo}, pero los rangos contienen ${seriesGeneradas.length} series.`
+    );
+  }
+
+  datosItem.identificaciones =
+    datosItem.identificaciones || {};
+
+  datosItem.identificaciones[productoId] =
+    datosItem.identificaciones[productoId] || {};
+
+  const registrosAplicados = [];
+
+  seriesGeneradas.forEach((serie, index) => {
+    const numeroUnidad = unidadesLibres[index];
+
+    const unidad =
+      datosItem.identificaciones[productoId][numeroUnidad] =
+      datosItem.identificaciones[productoId][numeroUnidad] || {};
+
+    unidad[campo] = serie;
+
+    registrosAplicados.push({
+      unidad: numeroUnidad,
+      valor: serie
+    });
+  });
+
+  aplicadosPorCampo[campo] = registrosAplicados;
+
+  return seriesGeneradas.length;
+}
 async function iniciar() {
   render();
 

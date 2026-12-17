@@ -15991,7 +15991,7 @@ c.querySelectorAll('.btn-generar-lote').forEach(btn => {
     const cantidad = Number(cantidadCampo.value);
     const maximo = Number(cantidadCampo.max);
 
-    const coincidencia = primera.match(/^MG22-(\d+)$/);
+    const coincidencia = primera.match(/^([A-Z0-9]+-)([A-Z]+)(\d+)$/);
 
     if (!coincidencia) {
       preview.innerHTML =
@@ -16009,8 +16009,10 @@ c.querySelectorAll('.btn-generar-lote').forEach(btn => {
       return;
     }
 
-    const sufijo = coincidencia[1];
-    const numeroInicial = BigInt(sufijo);
+   const prefijo = coincidencia[1];
+const letras = coincidencia[2];
+const sufijo = coincidencia[3];
+const numeroInicial = BigInt(sufijo);
     const series = [];
 
     for (let k = 0; k < cantidad; k++) {
@@ -16018,7 +16020,7 @@ c.querySelectorAll('.btn-generar-lote').forEach(btn => {
         .toString()
         .padStart(sufijo.length, '0');
 
-      series.push('MG22-' + numero);
+      series.push(prefijo + letras + numero);
     }
 
     const disponibles = new Set(

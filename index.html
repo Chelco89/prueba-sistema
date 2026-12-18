@@ -15757,6 +15757,120 @@ ${abierto && unidadEspecial ? `
 </td></tr>`;
 }).join('');
 
+
+// --- GARANTÍAS VINCULADAS A ESTE PEDIDO ---
+let entregasGarantia = [];
+let itemsGarantia = [];
+let seriesGarantia = [];
+let errorGarantias = '';
+
+const { data: entregasG, error: errorEntregasG } = await sb
+  .from('garantias_entregas')
+  .select('*')
+  .eq('pedido_id', id)
+  .order('id');
+
+if (errorEntregasG) {
+  errorGarantias = errorEntregasG.message;
+} else {
+  entregasGarantia = entregasG || [];
+
+  const idsItemsGarantia = [
+    ...new Set(entregasGarantia.map(e => Number(e.garantia_item_id)))
+  ];
+
+  if (idsItemsGarantia.length) {
+    const { data: itemsG, error: errorItemsG } = await sb
+      .from('garantias_items')
+      .select('id, garantia_id, producto_nombre, cantidad, lleva_serie')
+      .in('id', idsItemsGarantia);
+
+    if (errorItemsG) {
+      errorGarantias = errorItemsG.message;
+    } else {
+      itemsGarantia = itemsG || [];
+
+      const { data: seriesG, error: errorSeriesG } = await sb
+        .from('garantias_series')
+        .select('id, garantia_item_id, entrega_id, serie_recibida, serie_entregada')
+        .in('garantia_item_id', idsItemsGarantia);
+
+      if (errorSeriesG) {
+        errorGarantias = errorSeriesG.message;
+      } else {
+        seriesGarantia = seriesG || [];
+      }
+    }
+  }
+}
+
+const htmlGarantias = errorGarantias
+  ? `<div class="msg err">No se pudieron cargar las garantías: ${esc(errorGarantias)}</div>`
+  : entregasGarantia.length
+    ? `
+      <div style="margin-top:18px">
+        <h3 style="margin-bottom:10px">🛠️ Garantías y reparaciones</h3>
+        ${entregasGarantia.map(entrega => {
+          const item = itemsGarantia.find(
+            x => Number(x.id) === Number(entrega.garantia_item_id)
+          );
+
+          const seriesItem = seriesGarantia.filter(
+            s => Number(s.garantia_item_id) === Number(entrega.garantia_item_id)
+          );
+
+          const seriesDeEntrega = seriesItem.filter(
+            s => Number(s.entrega_id) === Number(entrega.id)
+          );
+
+          const serieRecibida = seriesItem
+            .map(s => s.serie_recibida)
+            .filter(Boolean);
+
+          const seriesEntregadas = seriesDeEntrega
+            .map(s => s.serie_entregada)
+            .filter(Boolean);
+
+          const estados = {
+            pendiente: 'Pendiente de preparación',
+            preparado: 'Preparado',
+            entregado: 'Entregado'
+          };
+
+          return `
+            <div style="padding:12px;margin-bottom:10px;border:1px solid var(--borde);border-radius:9px;background:#f8fafc">
+              <b style="font-size:15px">${esc(item?.producto_nombre || 'Producto de garantía')}</b>
+              <div style="margin-top:5px">Cantidad: ${entrega.cantidad}</div>
+              <div style="margin-top:5px">
+                Tipo de entrega: ${esc(entrega.tipo_entrega)}
+              </div>
+              <div style="margin-top:5px">
+                Estado: <b>${estados[entrega.estado] || esc(entrega.estado)}</b>
+              </div>
+              ${serieRecibida.length ? `
+                <div style="margin-top:8px;font-size:13px">
+                  <b>Serie recibida:</b> ${serieRecibida.map(esc).join(' · ')}
+                </div>
+              ` : ''}
+              ${seriesEntregadas.length ? `
+                <div style="margin-top:5px;font-size:13px">
+                  <b>Serie entregada:</b> ${seriesEntregadas.map(esc).join(' · ')}
+                </div>
+              ` : ''}
+              ${entrega.observaciones ? `
+                <div style="margin-top:5px;font-size:13px">
+                  <b>Observaciones:</b> ${esc(entrega.observaciones)}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `
+    : '';
+// --- FIN GARANTÍAS VINCULADAS A ESTE PEDIDO ---
+
+
       const haySeries = items.some(i => i.series && i.series.length);
       let acciones = '<button class="btn sec chico" id="volver-dep">← Volver</button>';
       if (editando) {
@@ -15785,7 +15899,8 @@ ${abierto && unidadEspecial ? `
        ${p.comentarios ? `<br><b>Nota:</b> ${esc(p.comentarios)}` : ''}
        ${p.enargas_transferido !== null ? `<br><b>Series transferidas en ENARGAS:</b> ${p.enargas_transferido ? 'Sí' : 'No'}` : ''}</p>
     <table><thead><tr><th>${editando ? 'Editando productos del pedido' : 'Productos, preparación y números de serie'}</th></tr></thead><tbody>${filas}</tbody></table>
-    <div id="aviso-dep"></div>
+${htmlGarantias}
+<div id="aviso-dep"></div>
   </div>`;
       const aviso = document.getElementById('aviso-dep');
       const err = m => aviso.innerHTML = `<div class="msg err">${m}</div>`;
@@ -21493,6 +21608,907 @@ async function buscarSugerenciasUnidadesStock() {
 
   dibujarListado();
 }
+
+
+async function vistaGestionGarantias() {
+  const destino = document.getElementById('gestion-contenido');
+
+  destino.innerHTML = `
+    <div class="panel">
+      <h3>Gestión de Garantías</h3>
+
+           <p class="muted">
+        Administración y seguimiento de garantías y adelantos.
+      </p>
+
+      <div style="display:flex;justify-content:flex-end;margin:12px 0">
+        <button class="primary" id="btn-nueva-garantia">
+          + Nueva garantía
+        </button>
+      </div>
+
+      <div class="pills" id="garantias-pestañas"
+        style="margin:15px 0;gap:8px">
+
+        <button class="pill-btn activa" data-garantia-tab="recibidas">
+          Garantías recibidas
+        </button>
+
+        <button class="pill-btn" data-garantia-tab="adelantos">
+          Pendientes de devolución
+        </button>
+
+        <button class="pill-btn" data-garantia-tab="revision">
+          En revisión
+        </button>
+
+        <button class="pill-btn" data-garantia-tab="entrega">
+          Pendientes de entrega
+        </button>
+
+        <button class="pill-btn" data-garantia-tab="egresadas">
+          Egresadas
+        </button>
+      </div>
+
+      <div id="garantias-contenido">
+        <p class="vacio">Seleccioná una sección.</p>
+      </div>
+    </div>
+  `;
+
+  const pestañas = destino.querySelector('#garantias-pestañas');
+  const contenido = destino.querySelector('#garantias-contenido');
+    const btnNuevaGarantia = destino.querySelector('#btn-nueva-garantia');
+
+  btnNuevaGarantia.onclick = () => {
+    vistaFormularioNuevaGarantia();
+  };
+
+  pestañas.querySelectorAll('[data-garantia-tab]').forEach(boton => {
+    boton.onclick = async () => {
+      pestañas.querySelectorAll('[data-garantia-tab]')
+        .forEach(b => b.classList.toggle('activa', b === boton));
+
+      const seccion = boton.dataset.garantiaTab;
+
+      const titulos = {
+        recibidas: 'Garantías recibidas',
+        adelantos: 'Adelantos pendientes de devolución',
+        revision: 'Garantías en revisión',
+        entrega: 'Pendientes de entrega',
+        egresadas: 'Garantías egresadas'
+      };
+
+    contenido.innerHTML = `
+  <h4>${titulos[seccion]}</h4>
+  <p class="vacio">Cargando...</p>
+`;
+
+if (seccion === 'recibidas') {
+  const { data, error } = await sb
+    .from('garantias')
+    .select(`
+      id,
+      cliente_id,
+      fecha_ingreso,
+      estado,
+      es_adelanto,
+      clientes (
+        nombre
+      ),
+      garantias_items (
+        id,
+        producto_nombre,
+        cantidad,
+        estado
+      )
+    `)
+    .eq('es_adelanto', false)
+.eq('estado', 'recibida')
+.order('id', { ascending: false });
+
+  if (error) {
+    console.error('Error cargando garantías:', error);
+    contenido.innerHTML =
+      '<p class="error">No se pudieron cargar las garantías.</p>';
+    return;
+  }
+
+  if (!data || !data.length) {
+    contenido.innerHTML =
+      '<p class="vacio">Todavía no hay garantías recibidas.</p>';
+    return;
+  }
+
+  contenido.innerHTML = data.map(g => `
+    <div style="padding:12px;border-bottom:1px solid var(--borde)">
+      <b>Garantía #${g.id}</b>
+      <div><b>Cliente:</b> ${esc(g.clientes?.nombre || 'Sin cliente')}</div>
+      <div><b>Fecha:</b> ${esc(g.fecha_ingreso || '')}</div>
+    
+      <div><b>Estado:</b> ${esc(g.estado || '')}</div>
+      <div style="margin-top:10px">
+  <button
+    class="primary gar-enviar-revision"
+    data-id="${g.id}">
+    Enviar a revisión
+  </button>
+</div>
+
+      <div style="margin-top:8px">
+        ${(g.garantias_items || []).map(item => `
+          <div>
+            • ${esc(item.producto_nombre)}
+            — Cantidad: ${esc(String(item.cantidad))}
+          </div>
+        `).join('') || '<small>Sin productos ingresados.</small>'}
+      </div>
+    </div>
+  `).join('');
+ contenido.querySelectorAll('.gar-enviar-revision').forEach(boton => {
+  boton.onclick = async () => {
+    const garantiaId = Number(boton.dataset.id);
+
+    const observacionesAdicionales = prompt(
+      `Orden de Garantía #${garantiaId}\n\n` +
+      'Observaciones adicionales (opcional):'
+    );
+
+    if (observacionesAdicionales === null) return;
+
+    if (!confirm(
+      `¿Confirmás enviar la garantía #${garantiaId} a revisión?\n\n` +
+      'Se generará y guardará su Orden de Garantía.'
+    )) {
+      return;
+    }
+
+    boton.disabled = true;
+    boton.textContent = 'Generando orden...';
+
+    try {
+      // Guardar la orden y cambiar el estado en una sola operación.
+      const { data: ordenId, error: errorRPC } = await sb.rpc(
+        'garantias_enviar_revision',
+        {
+          p_garantia_id: garantiaId,
+          p_observaciones_adicionales: observacionesAdicionales
+        }
+      );
+
+      if (errorRPC) throw errorRPC;
+
+      // Recuperar la orden guardada.
+      const { data: orden, error: errorOrden } = await sb
+        .from('garantias_ordenes')
+        .select('*')
+        .eq('id', ordenId)
+        .single();
+
+      if (errorOrden) throw errorOrden;
+
+      const escapar = valor => String(valor ?? '').replace(
+        /[&<>"']/g,
+        caracter => ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;'
+        })[caracter]
+      );
+
+      const fecha = valor => {
+        if (!valor) return '';
+        return new Date(valor + 'T00:00:00').toLocaleDateString('es-AR');
+      };
+
+      const productosHTML = (orden.detalle || []).map(item => {
+        const series = (item.series || [])
+          .map(s => escapar(s.serie_recibida))
+          .join(', ');
+
+        return `
+          <div style="border:1px solid #ccc;padding:12px;margin:12px 0">
+            <h3>${escapar(item.producto_nombre)}</h3>
+
+            <p><b>Cantidad:</b> ${escapar(item.cantidad)}</p>
+
+            <p><b>Series recibidas:</b>
+              ${series || 'Sin series registradas'}
+            </p>
+
+            <p><b>Falla informada:</b>
+              ${escapar(item.motivo_falla || 'Sin especificar')}
+            </p>
+
+            <p><b>Accesorios:</b>
+              ${escapar(item.accesorios || 'Sin especificar')}
+            </p>
+
+            <p><b>Observaciones del producto:</b>
+              ${escapar(item.observaciones || 'Sin observaciones')}
+            </p>
+          </div>
+        `;
+      }).join('');
+
+      const documento = document.createElement('div');
+
+    documento.style.cssText = `
+  position:fixed;
+  left:0;
+  top:0;
+  z-index:999999;
+  width:750px;
+  padding:30px;
+  background:white;
+  color:#222;
+  font-family:Arial,sans-serif;
+  font-size:13px;
+`;
+
+      documento.innerHTML = `
+        <div style="text-align:center;border-bottom:2px solid #1565B8;padding-bottom:15px">
+          <h1 style="margin:0">DISTRIBUIDORA SGV</h1>
+          <h2>ORDEN DE GARANTÍA</h2>
+        </div>
+
+        <div style="margin:20px 0">
+          <p><b>N.º de orden:</b> ${escapar(orden.id)}</p>
+          <p><b>N.º de garantía:</b> ${escapar(garantiaId)}</p>
+          <p><b>Cliente:</b> ${escapar(orden.cliente_nombre)}</p>
+          <p><b>Fecha de ingreso:</b> ${fecha(orden.fecha_ingreso)}</p>
+        </div>
+
+        <h2>Productos recibidos</h2>
+        ${productosHTML}
+
+        <div style="margin-top:20px;border-top:1px solid #ccc;padding-top:12px">
+          <h3>Observaciones adicionales</h3>
+          <p style="white-space:pre-wrap">
+            ${escapar(orden.observaciones_adicionales || 'Sin observaciones adicionales')}
+          </p>
+        </div>
+
+        <div style="margin-top:40px;padding-top:15px;border-top:1px solid #ccc">
+          <p>Firma de recepción: __________________________</p>
+        </div>
+      `;
+
+      document.body.appendChild(documento);
+
+      if (typeof html2pdf !== 'function') {
+        throw new Error('No está disponible la librería para generar PDF.');
+      }
+
+      const nombreArchivo =
+        `Orden_Garantia_${orden.cliente_nombre}_${garantiaId}`
+          .replace(/[^a-zA-Z0-9_-]/g, '_');
+
+      await html2pdf()
+        .set({
+          margin: 10,
+          filename: `${nombreArchivo}.pdf`,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: { scale: 2 },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        })
+        .from(documento)
+        .save();
+
+      documento.remove();
+
+      boton.textContent = 'Orden generada';
+      boton.disabled = true;
+
+      alert(
+        `Orden de Garantía #${orden.id} generada correctamente.\n` +
+        'La garantía pasó a revisión.'
+      );
+
+    } catch (error) {
+      console.error('Error generando orden de garantía:', error);
+
+      alert(
+        'No se pudo completar la operación: ' +
+        (error.message || error)
+      );
+
+      boton.disabled = false;
+      boton.textContent = 'Enviar a revisión';
+    }
+  };
+});
+}
+if (seccion === 'revision') {
+  const { data, error } = await sb
+    .from('garantias')
+    .select(`
+  id, cliente_id, fecha_ingreso, estado, observaciones,
+  clientes(nombre),
+  garantias_ordenes(id),
+  garantias_items(
+    id, producto_nombre, cantidad, estado,
+    motivo_falla, accesorios, observaciones,
+    garantias_resoluciones(
+      id, tipo, trabajo_realizado, se_cobra,
+      importe_reparacion, decision_ventas,
+      observaciones, resuelto_en
+    )
+  )
+`)
+    .eq('es_adelanto', false)
+    .eq('estado', 'revision')
+    .order('id', { ascending: false });
+
+  if (error) {
+    console.error('Error cargando garantías en revisión:', error);
+    contenido.innerHTML =
+      '<p class="error">No se pudieron cargar las garantías en revisión.</p>';
+    return;
+  }
+
+  if (!data || !data.length) {
+    contenido.innerHTML =
+      '<p class="vacio">No hay garantías en revisión.</p>';
+    return;
+  }
+
+  contenido.innerHTML = data.map(g => `
+    <div style="padding:12px;border-bottom:1px solid var(--borde)">
+      <b>Garantía #${g.id}</b>
+      <div><b>Cliente:</b> ${esc(g.clientes?.nombre || 'Sin cliente')}</div>
+      <div><b>Fecha de ingreso:</b> ${esc(g.fecha_ingreso || '')}</div>
+<div><b>Estado:</b> ${esc(g.estado || '')}</div>
+
+${g.garantias_ordenes?.id ? `
+  <button
+    type="button"
+    class="pill-btn gar-descargar-orden"
+    data-orden-id="${g.garantias_ordenes.id}">
+    Descargar orden
+  </button>
+` : `
+  <p class="muted">Esta garantía todavía no tiene una orden registrada.</p>
+`}
+
+      ${(g.garantias_items || []).map(item => `
+        <div style="margin-top:12px;padding:10px;border:1px solid var(--borde);border-radius:8px">
+          <b>${esc(item.producto_nombre)}</b>
+          <div>Cantidad: ${esc(String(item.cantidad))}</div>
+          <div>Estado del producto: ${esc(item.estado || '')}</div>
+          ${(() => {
+  const resolucion = item.garantias_resoluciones?.[0];
+
+  return `
+    <div style="margin-top:10px">
+      <button
+        type="button"
+        class="primary gar-resolver-item"
+        data-item-id="${item.id}"
+        data-garantia-id="${g.id}">
+        ${resolucion ? 'Modificar resolución' : 'Registrar resolución'}
+      </button>
+
+      ${resolucion ? `
+        <div style="margin-top:8px">
+          <b>Resolución:</b> ${esc(resolucion.tipo)}
+          ${resolucion.se_cobra
+            ? `<div>Importe: $${esc(String(resolucion.importe_reparacion))}</div>`
+            : '<div>No se cobra</div>'}
+        </div>
+      ` : ''}
+    </div>
+  `;
+})()}
+          ${item.motivo_falla
+            ? `<div><b>Falla:</b> ${esc(item.motivo_falla)}</div>`
+            : ''}
+          ${item.accesorios
+            ? `<div><b>Accesorios:</b> ${esc(item.accesorios)}</div>`
+            : ''}
+          ${item.observaciones
+            ? `<div><b>Observaciones:</b> ${esc(item.observaciones)}</div>`
+            : ''}
+        </div>
+      `).join('')}
+    </div>
+  `).join('');
+
+contenido.querySelectorAll('.gar-descargar-orden').forEach(boton => {
+  boton.onclick = async () => {
+    const ordenId = Number(boton.dataset.ordenId);
+
+    // Abrimos la ventana inmediatamente para evitar el bloqueo
+    // de ventanas emergentes del navegador.
+    const ventana = window.open('', '_blank');
+
+    if (!ventana) {
+      alert('El navegador bloqueó la ventana. Permití las ventanas emergentes para este sitio.');
+      return;
+    }
+
+    boton.disabled = true;
+    boton.textContent = 'Preparando orden...';
+
+    try {
+      const { data: orden, error } = await sb
+        .from('garantias_ordenes')
+        .select('*')
+        .eq('id', ordenId)
+        .single();
+
+      if (error) throw error;
+      if (!orden) throw new Error('No se encontró la orden.');
+
+      const escapar = valor => String(valor ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+
+      const productosHTML = (orden.detalle || []).map(item => {
+        const series = (item.series || [])
+          .map(s => `<li>${escapar(s.serie_recibida)}</li>`)
+          .join('');
+
+        return `
+          <section class="producto">
+            <h3>${escapar(item.producto_nombre)}</h3>
+
+            <p><strong>Cantidad:</strong>
+              ${escapar(item.cantidad)}
+            </p>
+
+            ${item.motivo_falla ? `
+              <p><strong>Motivo de falla:</strong>
+                ${escapar(item.motivo_falla)}
+              </p>
+            ` : ''}
+
+            ${item.accesorios ? `
+              <p><strong>Accesorios:</strong>
+                ${escapar(item.accesorios)}
+              </p>
+            ` : ''}
+
+            ${item.observaciones ? `
+              <p><strong>Observaciones:</strong>
+                ${escapar(item.observaciones)}
+              </p>
+            ` : ''}
+
+            <p><strong>Series recibidas:</strong></p>
+            ${series
+              ? `<ul>${series}</ul>`
+              : '<p>Sin series registradas.</p>'}
+          </section>
+        `;
+      }).join('');
+
+      ventana.document.open();
+
+      ventana.document.write(`
+        <!DOCTYPE html>
+        <html lang="es">
+        <head>
+          <meta charset="UTF-8">
+          <title>Orden de Garantía ${escapar(orden.id)}</title>
+
+          <style>
+            * {
+              box-sizing: border-box;
+            }
+
+            body {
+              font-family: Arial, sans-serif;
+              color: #222;
+              font-size: 13px;
+              padding: 25px;
+              margin: 0;
+            }
+
+            header {
+              text-align: center;
+              border-bottom: 2px solid #1565B8;
+              padding-bottom: 15px;
+              margin-bottom: 25px;
+            }
+
+            header h1 {
+              margin: 0 0 8px;
+              font-size: 23px;
+            }
+
+            header h2 {
+              margin: 0;
+              font-size: 19px;
+            }
+
+            .datos {
+              margin-bottom: 25px;
+              line-height: 1.7;
+            }
+
+            .producto {
+              border: 1px solid #ccc;
+              padding: 12px;
+              margin: 12px 0;
+              page-break-inside: avoid;
+            }
+
+            .producto h3 {
+              margin-top: 0;
+            }
+
+            .observaciones {
+              border-top: 1px solid #ccc;
+              margin-top: 25px;
+              padding-top: 12px;
+              white-space: pre-wrap;
+            }
+
+            .firma {
+              margin-top: 55px;
+              padding-top: 15px;
+              border-top: 1px solid #ccc;
+            }
+
+            @page {
+              size: A4;
+              margin: 15mm;
+            }
+
+            @media print {
+              body {
+                padding: 0;
+              }
+            }
+          </style>
+        </head>
+
+        <body>
+          <header>
+            <h1>DISTRIBUIDORA SGV</h1>
+            <h2>ORDEN DE GARANTÍA</h2>
+          </header>
+
+          <div class="datos">
+            <p><strong>N.º de orden:</strong>
+              ${escapar(orden.id)}
+            </p>
+
+            <p><strong>N.º de garantía:</strong>
+              ${escapar(orden.garantia_id)}
+            </p>
+
+            <p><strong>Cliente:</strong>
+              ${escapar(orden.cliente_nombre)}
+            </p>
+
+            <p><strong>Fecha de ingreso:</strong>
+              ${escapar(orden.fecha_ingreso)}
+            </p>
+          </div>
+
+          <h2>Productos recibidos</h2>
+
+          ${productosHTML || '<p>Sin productos registrados.</p>'}
+
+          ${orden.observaciones_originales ? `
+            <div class="observaciones">
+              <h3>Observaciones de ingreso</h3>
+              ${escapar(orden.observaciones_originales)}
+            </div>
+          ` : ''}
+
+          ${orden.observaciones_adicionales ? `
+            <div class="observaciones">
+              <h3>Observaciones adicionales</h3>
+              ${escapar(orden.observaciones_adicionales)}
+            </div>
+          ` : ''}
+
+          <div class="firma">
+            <p>Firma de recepción: __________________________</p>
+          </div>
+        </body>
+        </html>
+      `);
+
+      ventana.document.close();
+
+      // Esperar a que el navegador termine de cargar el documento.
+      ventana.onload = () => {
+        ventana.focus();
+        ventana.print();
+      };
+
+      // Respaldo por si el evento load ya ocurrió.
+      setTimeout(() => {
+        if (!ventana.closed && !ventana.document.hasFocus()) {
+          ventana.focus();
+        }
+      }, 500);
+
+    } catch (error) {
+      console.error('Error descargando orden de garantía:', error);
+
+      ventana.close();
+
+      alert(
+        'No se pudo preparar la orden: ' +
+        (error.message || error)
+      );
+
+    } finally {
+      boton.disabled = false;
+      boton.textContent = 'Descargar orden';
+    }
+  };
+});
+
+
+  contenido.querySelectorAll('.gar-resolver-item').forEach(boton => {
+  boton.onclick = () => {
+    const itemId = Number(boton.dataset.itemId);
+
+    const tarjeta = boton.closest('div[style*="border:1px"]');
+
+    if (!tarjeta) return;
+
+    if (tarjeta.querySelector('.gar-form-resolucion')) {
+      tarjeta.querySelector('.gar-form-resolucion').remove();
+      return;
+    }
+
+    const formulario = document.createElement('div');
+    formulario.className = 'gar-form-resolucion';
+    formulario.style.marginTop = '15px';
+
+    formulario.innerHTML = `
+      <h4>Resolución del producto</h4>
+
+      <label style="display:block;margin-top:10px">
+        Tipo de resolución *
+        <select class="gar-res-tipo">
+          <option value="">Seleccionar...</option>
+          <option value="reparacion">Reparación</option>
+          <option value="cambio_directo">Cambio directo</option>
+          <option value="fuera_garantia">Fuera de garantía</option>
+          <option value="sin_reparacion">Sin reparación</option>
+          <option value="enviado_proveedor">Enviado a proveedor</option>
+        </select>
+      </label>
+
+      <label style="display:block;margin-top:10px">
+        Trabajo realizado
+        <textarea class="gar-res-trabajo"></textarea>
+      </label>
+
+      <label style="display:block;margin-top:10px">
+        ¿Se cobra?
+        <select class="gar-res-cobra">
+          <option value="no">No</option>
+          <option value="si">Sí</option>
+        </select>
+      </label>
+
+      <label style="display:block;margin-top:10px">
+        Importe
+        <input class="gar-res-importe" type="number"
+          min="0" step="0.01" value="0">
+      </label>
+
+      <label style="display:block;margin-top:10px">
+        Decisión de Ventas
+        <select class="gar-res-decision">
+          <option value="">Sin definir</option>
+          <option value="cobrar">Cobrar</option>
+          <option value="no_cobrar">No cobrar</option>
+          <option value="pendiente">Pendiente</option>
+        </select>
+      </label>
+
+      <label style="display:block;margin-top:10px">
+        Observaciones
+        <textarea class="gar-res-observaciones"></textarea>
+      </label>
+
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button type="button" class="primary gar-res-guardar">
+          Guardar resolución
+        </button>
+        <button type="button" class="pill-btn gar-res-cancelar">
+          Cancelar
+        </button>
+      </div>
+    `;
+
+    tarjeta.appendChild(formulario);
+
+const resolucionActual = (data
+  .flatMap(g => g.garantias_items || [])
+  .find(item => item.id === itemId)
+  ?.garantias_resoluciones || [])[0];
+
+if (resolucionActual) {
+  formulario.querySelector('.gar-res-tipo').value =
+    resolucionActual.tipo || '';
+
+  formulario.querySelector('.gar-res-trabajo').value =
+    resolucionActual.trabajo_realizado || '';
+
+  formulario.querySelector('.gar-res-cobra').value =
+    resolucionActual.se_cobra ? 'si' : 'no';
+
+  formulario.querySelector('.gar-res-importe').value =
+    resolucionActual.importe_reparacion ?? 0;
+
+  formulario.querySelector('.gar-res-decision').value =
+    resolucionActual.decision_ventas || '';
+
+  formulario.querySelector('.gar-res-observaciones').value =
+    resolucionActual.observaciones || '';
+}
+
+formulario.querySelector('.gar-res-cancelar').onclick = () => {
+      formulario.remove();
+    };
+    formulario.querySelector('.gar-res-guardar').onclick = async () => {
+  const tipo = formulario.querySelector('.gar-res-tipo').value;
+  const trabajo = formulario.querySelector('.gar-res-trabajo').value.trim();
+  const seCobra = formulario.querySelector('.gar-res-cobra').value === 'si';
+  const importe = Number(formulario.querySelector('.gar-res-importe').value || 0);
+  const decision = formulario.querySelector('.gar-res-decision').value || null;
+  const observaciones = formulario.querySelector('.gar-res-observaciones').value.trim();
+
+  if (!tipo) {
+    alert('Seleccioná el tipo de resolución.');
+    return;
+  }
+
+  if (!Number.isFinite(importe) || importe < 0) {
+    alert('El importe debe ser un número válido y no negativo.');
+    return;
+  }
+
+  if (!confirm(
+    '¿Confirmás guardar esta resolución?\n\n' +
+    'Tipo: ' + tipo + '\n' +
+    '¿Se cobra?: ' + (seCobra ? 'Sí' : 'No') + '\n' +
+    'Importe: $' + importe.toLocaleString('es-AR')
+  )) {
+    return;
+  }
+
+  const botonGuardar = formulario.querySelector('.gar-res-guardar');
+  botonGuardar.disabled = true;
+  botonGuardar.textContent = 'Guardando...';
+
+  try {
+    const { data, error } = await sb.rpc(
+      'garantias_guardar_resolucion',
+      {
+        p_garantia_item_id: itemId,
+        p_tipo: tipo,
+        p_trabajo_realizado: trabajo || null,
+        p_se_cobra: seCobra,
+        p_importe_reparacion: importe,
+        p_decision_ventas: decision,
+        p_observaciones: observaciones || null
+      }
+    );
+
+    if (error) throw error;
+
+    alert('La resolución se guardó correctamente.');
+
+    await vistaGestionGarantias();
+
+    const pestañaRevision = destino.querySelector(
+      '[data-garantia-tab="revision"]'
+    );
+
+    if (pestañaRevision) pestañaRevision.click();
+
+  } catch (error) {
+    console.error('Error guardando resolución:', error);
+
+    alert(
+      'No se pudo guardar la resolución: ' +
+      (error.message || error)
+    );
+
+    botonGuardar.disabled = false;
+    botonGuardar.textContent = 'Guardar resolución';
+  }
+};
+  };
+});
+}
+
+if (seccion === 'adelantos') {
+  const { data, error } = await sb
+    .from('garantias_adelantos')
+    .select(`
+      id,
+      garantia_id,
+      pedido_item_id,
+      descripcion,
+      cantidad,
+      cantidad_devuelta,
+      observaciones,
+      creado_en,
+      garantias!inner (
+        id,
+        cliente_id,
+        pedido_origen_id,
+        estado,
+        clientes (
+          nombre
+        )
+      )
+    `)
+    .order('creado_en', { ascending: false });
+
+  if (error) {
+    console.error('Error cargando adelantos:', error);
+    contenido.innerHTML =
+      '<p class="error">No se pudieron cargar los adelantos.</p>';
+    return;
+  }
+
+  const pendientes = (data || []).filter(a =>
+    Number(a.cantidad) > Number(a.cantidad_devuelta)
+  );
+
+  if (!pendientes.length) {
+    contenido.innerHTML =
+      '<p class="vacio">No hay adelantos pendientes de devolución.</p>';
+    return;
+  }
+
+  contenido.innerHTML = pendientes.map(a => {
+    const cantidad = Number(a.cantidad);
+    const devuelta = Number(a.cantidad_devuelta);
+    const pendiente = cantidad - devuelta;
+    const garantia = a.garantias;
+
+    return `
+      <div style="padding:12px;border-bottom:1px solid var(--borde)">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <b>Adelanto #${a.id}</b>
+          <span class="badge">Pendiente de devolución</span>
+        </div>
+
+        <div><b>Cliente:</b> ${esc(garantia?.clientes?.nombre || 'Sin cliente')}</div>
+        <div><b>Descripción:</b> ${esc(a.descripcion)}</div>
+        <div><b>Pedido de origen:</b> ${esc(String(garantia?.pedido_origen_id || '—'))}</div>
+
+        <div style="margin-top:8px">
+          <div><b>Cantidad adelantada:</b> ${cantidad}</div>
+          <div><b>Cantidad devuelta:</b> ${devuelta}</div>
+          <div><b>Falta devolver:</b> ${pendiente}</div>
+        </div>
+
+        ${a.observaciones
+          ? `<div style="margin-top:8px"><b>Observaciones:</b> ${esc(a.observaciones)}</div>`
+          : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+
+    };
+  });
+}
+
+
 function vistaGestion() {
   const c = document.getElementById('contenido');
 
@@ -21524,6 +22540,9 @@ function vistaGestion() {
 <button class="pill-btn" data-gestion="bujias">
   Catálogo de bujías
 </button>
+<button class="pill-btn" data-gestion="garantias">
+  Garantías
+</button>
       </div>
 
       <div id="gestion-contenido" style="margin-top:15px">
@@ -21552,6 +22571,10 @@ if (seccion === 'bujias') {
   return;
 }
 
+if (seccion === 'garantias') {
+  await vistaGestionGarantias();
+  return;
+}
       if (seccion === 'proveedores') {
         await vistaGestionProveedores();
         return;
@@ -22534,7 +23557,17 @@ document.getElementById('btn-eliminar-proveedor').onclick = async () => {
           <div id="items"></div>
           <datalist id="lista-productos">${productosLista.map(x => `<option value="${esc(x.nombre)}">`).join('')}</datalist>
           ${errorProductos ? `<div class="msg err">No se pudo cargar la lista de productos: ${esc(errorProductos)}</div>` : (!productosLista.length ? '<div class="msg err">La lista de productos está vacía. Cargalos en la solapa Productos.</div>' : '')}
-          <button type="button" class="btn sec chico" id="mas" style="margin-top:10px; width:100%; border-style:dashed">+ Agregar producto</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+  <button type="button" class="btn sec chico" id="mas"
+    style="flex:1;border-style:dashed">
+    + Agregar producto
+  </button>
+
+  <button type="button" class="btn sec chico" id="mas-adelanto"
+    style="flex:1;border-style:dashed">
+    + Adelanto de garantía
+  </button>
+</div>
           <label for="coment">NOTA PARA DEPÓSITO</label>
           <input id="coment" placeholder="Ej: Entregar antes de las 10, frágil">
           <div id="aviso" style="margin-top:10px"></div>
@@ -24267,21 +25300,82 @@ const actualizarAvisosStock = () => {
 
 
       agregarItem();
+      const agregarAdelantoGarantia = () => {
+  const d = document.createElement('div');
+  d.className = 'item-form-grid item-adelanto-garantia';
+
+  d.innerHTML = `
+    <input
+      class="adelanto-desc"
+      type="text"
+      placeholder="Descripción del adelanto de garantía"
+      aria-label="Descripción del adelanto"
+      required
+    >
+
+    <input
+      class="adelanto-cant"
+      type="number"
+      min="1"
+      step="1"
+      value="1"
+      placeholder="Cant."
+      aria-label="Cantidad"
+      required
+    >
+
+    <button type="button" class="quitar"
+      aria-label="Quitar adelanto">✕</button>
+
+    <div style="grid-column:1/-1;font-size:12px;color:var(--gris);margin:0 0 12px">
+      <strong>ADELANTO DE GARANTÍA</strong> · Precio $0 · No suma al total del pedido.
+    </div>
+  `;
+
+  d.querySelector('.quitar').onclick = () => d.remove();
+
+  items.appendChild(d);
+};
+
+document.getElementById('mas-adelanto').onclick = agregarAdelantoGarantia;
       document.getElementById('mas').onclick = agregarItem;
 
       document.getElementById('fp').onsubmit = async e => {
         e.preventDefault();
         const aviso = document.getElementById('aviso');
         const buscarProd = txt => productosLista.find(x => x.nombre.toUpperCase() === txt.trim().toUpperCase());
-        const crudas = [...items.children]
-          .map(d => ({
-            fila: d,
-            texto: d.querySelector('.prod').value.trim(),
-            cantidad: parseFloat(d.querySelector('.cant').value)
-          }))
-          .filter(l => l.texto);
-        const noExiste = crudas.filter(l => !buscarProd(l.texto));
-        if (noExiste.length) return aviso.innerHTML = `<div class="msg err">No está en la lista de productos: ${noExiste.map(l => esc(l.texto)).join(', ')}. Elegí uno de la lista o crealo en la solapa Productos.</div>`;
+       const filasPedido = [...items.children];
+
+const adelantos = filasPedido
+  .filter(d => d.classList.contains('item-adelanto-garantia'))
+  .map(d => ({
+    fila: d,
+    descripcion: d.querySelector('.adelanto-desc').value.trim(),
+    cantidad: Number(d.querySelector('.adelanto-cant').value)
+  }));
+
+const adelantosInvalidos = adelantos.filter(a =>
+  !a.descripcion || !Number.isFinite(a.cantidad) || a.cantidad <= 0
+);
+
+if (adelantosInvalidos.length) {
+  aviso.innerHTML =
+    '<div class="msg err">Completá la descripción y una cantidad válida en cada adelanto de garantía.</div>';
+  return;
+}
+
+const crudas = filasPedido
+  .filter(d => !d.classList.contains('item-adelanto-garantia'))
+  .map(d => ({
+    fila: d,
+    texto: d.querySelector('.prod').value.trim(),
+    cantidad: parseFloat(d.querySelector('.cant').value)
+  }))
+  .filter(l => l.texto);
+
+const noExiste = crudas.filter(l => !buscarProd(l.texto));
+
+if (noExiste.length) return aviso.innerHTML = `<div class="msg err">No está en la lista de productos: ${noExiste.map(l => esc(l.texto)).join(', ')}. Elegí uno de la lista o crealo en la solapa Productos.</div>`;
         const clientePrecioId = Number(
           document.getElementById('cliente').value
         );
@@ -24736,7 +25830,26 @@ lista_precio_id: linea.lista_precio_id,
             }
           }
         }
+// Guardar los renglones especiales de adelanto de garantía.
+if (!errorItems) {
+  for (const adelanto of adelantos) {
+    const { error: errorAdelanto } = await sb
+      .from('pedido_items')
+      .insert({
+        pedido_id: p.id,
+        producto: adelanto.descripcion,
+        cantidad: adelanto.cantidad,
+        lleva_serie: false,
+        es_kit: false,
+        tipo_item: 'adelanto_garantia'
+      });
 
+    if (errorAdelanto) {
+      errorItems = errorAdelanto;
+      break;
+    }
+  }
+}
 
         if (errorItems) {
           const { error: errorEliminarPedido } = await sb
@@ -26774,9 +27887,13 @@ ${!filtroProducto ? `
     }
 
     async function imprimirCopiasPedido(p, incluirPrecios, ventana) {
-      const items = (p.pedido_items || [])
-        .filter(i => !i.padre_item_id)
-        .sort((a, b) => a.id - b.id);
+     const items = (p.pedido_items || [])
+  .filter(i => !i.padre_item_id)
+  .sort((a, b) => a.id - b.id);
+
+const itemsComerciales = items.filter(
+  i => i.tipo_item !== 'adelanto_garantia'
+);
 
       const necesitaPrecios = incluirPrecios.some(Boolean);
       const precios = new Map();
@@ -26786,7 +27903,7 @@ ${!filtroProducto ? `
           throw new Error('Tu rol no tiene permiso para imprimir precios.');
         }
 
-        const ids = items.map(i => i.id);
+      const ids = itemsComerciales.map(i => i.id);
 
         if (ids.length) {
           const { data, error } = await sb
@@ -26803,7 +27920,9 @@ ${!filtroProducto ? `
           });
         }
 
-        const faltantes = items.filter(i => !precios.has(String(i.id)));
+       const faltantes = itemsComerciales.filter(
+  i => !precios.has(String(i.id))
+);
 
         if (faltantes.length && !confirm(
           'Hay productos sin precio histórico guardado. En la copia con precios aparecerán como "Sin precio registrado". ¿Continuar?'
@@ -26817,47 +27936,63 @@ ${!filtroProducto ? `
         currency: 'ARS'
       });
 
-      const filas = (conPrecios) => items.map(i => {
-       const base = `
-  <td>${esc(i.producto)}</td>
-  <td class="numero">${esc(i.cantidad)}</td>
-`;
+   const filas = (conPrecios) => items.map(i => {
 
-        if (!conPrecios) {
-          return `<tr>${base}</tr>`;
-        }
-
-        const precio = precios.get(String(i.id));
-
-        if (!precio) {
-          return `<tr>${base}<td colspan="3">Sin precio registrado</td></tr>`;
-        }
-
-              const cantidad = Number(i.cantidad || 0);
-        const descuentoTotal = Number(precio.descuento_importe || 0);
-        const descuentoUnitario = cantidad > 0
-          ? descuentoTotal / cantidad
-          : 0;
-
-        const etiquetaDescuento =
-          descuentoUnitario > 0
-            ? `-${dinero(descuentoUnitario)}`
-            : '';
-
-        return `
-      <tr>
-        ${base}
-        <td class="numero">${dinero(precio.precio_unitario)}</td>
-        <td class="numero">${esc(etiquetaDescuento)}</td>
-        <td class="numero">${dinero(precio.total_linea)}</td>
+  // Mostrar adelantos sin precio ni descuento.
+  if (i.tipo_item === 'adelanto_garantia') {
+    return `
+      <tr style="background:#fff8e8">
+        <td>
+          <b>ADELANTO DE GARANTÍA</b><br>
+          ${esc(i.producto)}
+          <small>Sin cargo · No afecta stock</small>
+        </td>
+        <td class="numero">${esc(i.cantidad)}</td>
+        ${conPrecios ? '<td colspan="3">—</td>' : ''}
       </tr>
     `;
-      }).join('');
+  }
+
+  const base = `
+    <td>${esc(i.producto)}</td>
+    <td class="numero">${esc(i.cantidad)}</td>
+  `;
+
+  if (!conPrecios) {
+    return `<tr>${base}</tr>`;
+  }
+
+  const precio = precios.get(String(i.id));
+
+  if (!precio) {
+    return `<tr>${base}<td colspan="3">Sin precio registrado</td></tr>`;
+  }
+
+  const cantidad = Number(i.cantidad || 0);
+  const descuentoTotal = Number(precio.descuento_importe || 0);
+  const descuentoUnitario = cantidad > 0
+    ? descuentoTotal / cantidad
+    : 0;
+
+  const etiquetaDescuento =
+    descuentoUnitario > 0
+      ? `-${dinero(descuentoUnitario)}`
+      : '';
+
+  return `
+    <tr>
+      ${base}
+      <td class="numero">${dinero(precio.precio_unitario)}</td>
+      <td class="numero">${esc(etiquetaDescuento)}</td>
+      <td class="numero">${dinero(precio.total_linea)}</td>
+    </tr>
+  `;
+}).join('');
 
       const logo = new URL('logo.png', document.baseURI).href;
       // Números de serie al final, solamente para pedidos entregados.
 const numerosSerie = p.estado === 'entregado'
-  ? items.flatMap(i =>
+  ? itemsComerciales.flatMap(i =>
       (i.series || [])
         .map(s => s.numero_serie)
         .filter(Boolean)
@@ -26875,10 +28010,10 @@ const bloqueSeries = numerosSerie.length
 
       const documentos = incluirPrecios.map((conPrecios, indice) => {
         const hayPreciosFaltantes = conPrecios &&
-          items.some(i => !precios.has(String(i.id)));
+          itemsComerciales.some(i => !precios.has(String(i.id)));
 
-      const subtotal = conPrecios && !hayPreciosFaltantes
-  ? items.reduce((suma, i) =>
+   const subtotal = conPrecios && !hayPreciosFaltantes
+  ? itemsComerciales.reduce((suma, i) =>
     suma + Number(precios.get(String(i.id)).total_linea), 0)
   : null;
 
@@ -27540,10 +28675,12 @@ const formatoDineroPedido = new Intl.NumberFormat('es-AR', {
 let resumenPreciosHTML = '';
 
 if (mostrarResumenPrecios) {
-  const idsItemsPrincipales = itemsOrdenados
-    .filter(i => !i.padre_item_id)
-    .map(i => i.id);
-
+ const idsItemsPrincipales = itemsOrdenados
+  .filter(i =>
+    !i.padre_item_id &&
+    i.tipo_item !== 'adelanto_garantia'
+  )
+  .map(i => i.id);
   const { data: preciosPedido, error: errorPrecios } = await sb
     .from('pedido_item_precios')
     .select('pedido_item_id, total_linea')
@@ -27594,6 +28731,22 @@ if (mostrarResumenPrecios) {
 const filas = itemsOrdenados
   .filter(i => !i.padre_item_id)
   .map(i => {
+
+    if (i.tipo_item === 'adelanto_garantia') {
+      return `
+        <tr style="background:#fff8e8">
+          <td>
+            <b>ADELANTO DE GARANTÍA</b><br>
+            ${esc(i.producto)}
+            <small style="display:block;color:#777">
+              Sin cargo · No afecta stock
+            </small>
+          </td>
+          <td class="num">${i.cantidad}</td>
+        </tr>
+      `;
+    }
+
     const componentes = itemsOrdenados.filter(
       comp => Number(comp.padre_item_id) === Number(i.id)
     );
@@ -27880,6 +29033,381 @@ sb.auth.getSession().then(({ data: { session } }) => {
         }
       });
     }
+
+async function vistaFormularioNuevaGarantia() {
+  const destino = document.getElementById('gestion-contenido');
+
+  destino.innerHTML = `
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <h3>Nueva garantía</h3>
+        <button class="pill-btn" id="volver-garantias">
+          ← Volver
+        </button>
+      </div>
+
+      <div class="form-grid" style="margin-top:15px">
+        <label>
+          Cliente *
+          <select id="gar-cliente" required>
+            <option value="">Cargando clientes...</option>
+          </select>
+        </label>
+
+        <label>
+          Fecha de ingreso *
+          <input type="date" id="gar-fecha" required>
+        </label>
+
+        <label style="grid-column:1/-1">
+          Observaciones generales
+          <textarea id="gar-observaciones"
+            placeholder="Observaciones generales del ingreso"></textarea>
+        </label>
+      </div>
+
+      <hr>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <h4>Productos recibidos</h4>
+        <button class="primary" type="button" id="gar-agregar-item">
+          + Agregar producto
+        </button>
+      </div>
+
+      <div id="gar-items"></div>
+
+      <div id="gar-aviso" style="margin-top:15px"></div>
+
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
+        <button class="pill-btn" type="button" id="gar-cancelar">
+          Cancelar
+        </button>
+        <button class="primary" type="button" id="gar-guardar">
+          Registrar ingreso
+        </button>
+      </div>
+    </div>
+  `;
+
+  const selectorCliente = destino.querySelector('#gar-cliente');
+  const fecha = destino.querySelector('#gar-fecha');
+  const contenedorItems = destino.querySelector('#gar-items');
+
+  fecha.value = new Date().toLocaleDateString('en-CA');
+
+  destino.querySelector('#volver-garantias').onclick =
+  destino.querySelector('#gar-cancelar').onclick = () => {
+    vistaGestionGarantias();
+  };
+
+  const { data: clientes, error: errorClientes } = await sb
+    .from('clientes')
+    .select('id,nombre')
+    .eq('activo', true)
+    .order('nombre');
+
+  if (errorClientes) {
+    selectorCliente.innerHTML =
+      '<option value="">Error al cargar clientes</option>';
+    console.error('Error cargando clientes para garantías:', errorClientes);
+    return;
+  }
+
+  selectorCliente.innerHTML =
+    '<option value="">Seleccioná un cliente</option>' +
+    (clientes || []).map(cl => `
+      <option value="${cl.id}">${esc(cl.nombre)}</option>
+    `).join('');
+
+  const { data: productos, error: errorProductos } = await sb
+    .from('productos')
+    .select('id,nombre,lleva_serie')
+    .eq('activo', true)
+    .order('nombre');
+
+  if (errorProductos) {
+    destino.querySelector('#gar-aviso').innerHTML =
+      `<div class="msg err">${esc(errorProductos.message)}</div>`;
+    return;
+  }
+
+  const agregarProducto = () => {
+    const fila = document.createElement('div');
+    fila.className = 'panel gar-item-form';
+    fila.style.marginTop = '15px';
+
+    fila.innerHTML = `
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
+        <b>Producto</b>
+        <button type="button" class="pill-btn gar-quitar-item">
+          Quitar
+        </button>
+      </div>
+
+      <label style="display:block;margin-top:10px">
+        Producto del catálogo (opcional)
+        <select class="gar-producto">
+          <option value="">Producto no catalogado / descripción manual</option>
+          ${(productos || []).map(p => `
+            <option value="${p.id}"
+              data-nombre="${esc(p.nombre)}"
+              data-serie="${p.lleva_serie === true}">
+              ${esc(p.nombre)}
+            </option>
+          `).join('')}
+        </select>
+      </label>
+
+      <label style="display:block;margin-top:10px">
+        Descripción del producto *
+        <input class="gar-nombre" type="text"
+          placeholder="Nombre o descripción del producto" required>
+      </label>
+
+      <div class="form-grid" style="margin-top:10px">
+        <label>
+          Cantidad recibida *
+          <input class="gar-cantidad" type="number"
+            min="0.01" step="0.01" value="1" required>
+        </label>
+
+        <label>
+          ¿Tiene números de serie?
+          <select class="gar-lleva-serie">
+            <option value="no">No</option>
+            <option value="si">Sí</option>
+          </select>
+        </label>
+
+        <label class="gar-cantidad-serie-wrap" hidden>
+          Cantidad con serie
+          <input class="gar-cantidad-serie" type="number"
+            min="0" step="1" value="0">
+        </label>
+      </div>
+
+      <div class="gar-series-wrap" hidden style="margin-top:10px">
+        <b>Números de serie recibidos</b>
+        <div class="gar-series-list"></div>
+      </div>
+
+      <label style="display:block;margin-top:10px">
+        Motivo de falla
+        <textarea class="gar-falla"
+          placeholder="Describir la falla informada"></textarea>
+      </label>
+
+      <label style="display:block;margin-top:10px">
+        Accesorios recibidos
+        <textarea class="gar-accesorios"
+          placeholder="Accesorios que acompañan al producto"></textarea>
+      </label>
+
+      <label style="display:block;margin-top:10px">
+        Observaciones del producto
+        <textarea class="gar-observaciones-item"></textarea>
+      </label>
+    `;
+
+    contenedorItems.appendChild(fila);
+
+    const selector = fila.querySelector('.gar-producto');
+    const nombre = fila.querySelector('.gar-nombre');
+    const llevaSerie = fila.querySelector('.gar-lleva-serie');
+    const cantidad = fila.querySelector('.gar-cantidad');
+    const cantidadSerie = fila.querySelector('.gar-cantidad-serie');
+    const cantidadSerieWrap = fila.querySelector('.gar-cantidad-serie-wrap');
+    const seriesWrap = fila.querySelector('.gar-series-wrap');
+    const seriesList = fila.querySelector('.gar-series-list');
+
+    const actualizarSeries = () => {
+      const cantidadTotal = Number(cantidad.value) || 0;
+      let cantidadConSerie = Number(cantidadSerie.value) || 0;
+
+      cantidadConSerie = Math.max(
+        0,
+        Math.min(Math.floor(cantidadTotal), cantidadConSerie)
+      );
+
+      cantidadSerie.value = cantidadConSerie;
+
+      seriesList.innerHTML = '';
+
+      for (let i = 0; i < cantidadConSerie; i++) {
+        const label = document.createElement('label');
+        label.style.display = 'block';
+        label.style.marginTop = '8px';
+        label.textContent = `Serie ${i + 1}`;
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'gar-serie';
+        input.placeholder = 'Número de serie';
+        input.required = true;
+
+        label.appendChild(input);
+        seriesList.appendChild(label);
+      }
+    };
+
+    const actualizarTipoSerie = () => {
+      const tieneSerie = llevaSerie.value === 'si';
+
+      cantidadSerieWrap.hidden = !tieneSerie;
+      seriesWrap.hidden = !tieneSerie;
+
+      if (!tieneSerie) {
+        cantidadSerie.value = 0;
+        seriesList.innerHTML = '';
+      } else {
+        actualizarSeries();
+      }
+    };
+
+    selector.onchange = () => {
+      const opcion = selector.selectedOptions[0];
+
+      if (selector.value) {
+        nombre.value = opcion.dataset.nombre || '';
+        llevaSerie.value =
+          opcion.dataset.serie === 'true' ? 'si' : 'no';
+        actualizarTipoSerie();
+      } else {
+        nombre.value = '';
+        llevaSerie.value = 'no';
+        actualizarTipoSerie();
+      }
+    };
+
+    llevaSerie.onchange = actualizarTipoSerie;
+    cantidadSerie.oninput = actualizarSeries;
+    cantidad.oninput = actualizarSeries;
+
+    fila.querySelector('.gar-quitar-item').onclick = () => {
+      fila.remove();
+    };
+  };
+
+  destino.querySelector('#gar-agregar-item').onclick = agregarProducto;
+  destino.querySelector('#gar-guardar').onclick = async () => {
+  const boton = destino.querySelector('#gar-guardar');
+  const aviso = destino.querySelector('#gar-aviso');
+
+  aviso.innerHTML = '';
+
+  const clienteId = Number(selectorCliente.value);
+  const fechaIngreso = fecha.value;
+  const observaciones = destino.querySelector('#gar-observaciones').value.trim();
+
+  if (!clienteId) {
+    aviso.innerHTML = '<div class="msg err">Seleccioná un cliente.</div>';
+    return;
+  }
+
+  const filas = [...contenedorItems.querySelectorAll('.gar-item-form')];
+
+  if (!filas.length) {
+    aviso.innerHTML = '<div class="msg err">Agregá al menos un producto.</div>';
+    return;
+  }
+
+  const items = [];
+
+  for (const fila of filas) {
+    const productoId = fila.querySelector('.gar-producto').value;
+    const productoNombre = fila.querySelector('.gar-nombre').value.trim();
+    const cantidad = Number(fila.querySelector('.gar-cantidad').value);
+    const llevaSerie = fila.querySelector('.gar-lleva-serie').value === 'si';
+    const cantidadConSerie = llevaSerie
+      ? Number(fila.querySelector('.gar-cantidad-serie').value)
+      : 0;
+
+    const series = [...fila.querySelectorAll('.gar-serie')]
+      .map(input => input.value.trim());
+
+    if (!productoNombre || !Number.isFinite(cantidad) || cantidad <= 0) {
+      aviso.innerHTML =
+        '<div class="msg err">Revisá la descripción y cantidad de cada producto.</div>';
+      return;
+    }
+
+    if (
+      cantidadConSerie < 0 ||
+      cantidadConSerie > cantidad ||
+      !Number.isInteger(cantidadConSerie)
+    ) {
+      aviso.innerHTML =
+        '<div class="msg err">La cantidad con serie no es válida.</div>';
+      return;
+    }
+
+    if (series.length !== cantidadConSerie || series.some(s => !s)) {
+      aviso.innerHTML =
+        '<div class="msg err">Completá todos los números de serie.</div>';
+      return;
+    }
+
+    items.push({
+      producto_id: productoId ? Number(productoId) : null,
+      producto_nombre: productoNombre,
+      cantidad,
+      lleva_serie: llevaSerie,
+      cantidad_con_serie: cantidadConSerie,
+      series,
+      motivo_falla: fila.querySelector('.gar-falla').value.trim(),
+      accesorios: fila.querySelector('.gar-accesorios').value.trim(),
+      observaciones: fila.querySelector('.gar-observaciones-item').value.trim()
+    });
+  }
+
+  if (!confirm('¿Confirmás el ingreso de esta garantía y todos sus productos?')) {
+    return;
+  }
+
+  boton.disabled = true;
+  boton.textContent = 'Registrando...';
+
+  try {
+    const { data, error } = await sb.rpc('registrar_garantia_completa', {
+      p_cliente_id: clienteId,
+      p_items: items,
+      p_fecha_ingreso: fechaIngreso,
+      p_observaciones: observaciones || null
+    });
+
+    if (error) throw error;
+
+    aviso.innerHTML = `
+      <div class="msg ok">
+        Garantía #${esc(String(data))} registrada correctamente.
+      </div>
+    `;
+
+    boton.textContent = 'Registrada';
+    destino.querySelector('#gar-cancelar').textContent = 'Volver a garantías';
+
+    destino.querySelector('#gar-cancelar').onclick = () => {
+      vistaGestionGarantias();
+    };
+
+  } catch (error) {
+    console.error('Error registrando garantía:', error);
+
+    aviso.innerHTML = `
+      <div class="msg err">
+        ${esc(error.message || 'No se pudo registrar la garantía.')}
+      </div>
+    `;
+
+    boton.disabled = false;
+    boton.textContent = 'Registrar ingreso';
+  }
+};
+
+  agregarProducto();
+}
+
   </script>
 </body>
 

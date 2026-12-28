@@ -20978,6 +20978,29 @@ if (esRegulador4ta() || esRegulador5ta()) {
     boton.disabled = true;
     boton.textContent = 'Guardando...';
 
+const contarRepetidos = valores => {
+  const conteo = {};
+
+  valores.filter(Boolean).forEach(valor => {
+    conteo[valor] = (conteo[valor] || 0) + 1;
+  });
+
+  return Object.entries(conteo)
+    .filter(([valor, cantidad]) => cantidad > 1);
+};
+
+const codigos = unidades.map(u => u.codigo_exterior);
+
+const series = unidades.flatMap(u => u.series);
+
+console.log('PRODUCTO SELECCIONADO:', selectorProducto.value);
+console.log('CANTIDAD DE UNIDADES:', unidades.length);
+console.log('UNIDADES ENVIADAS:', unidades);
+console.log('CÓDIGOS EXTERIORES REPETIDOS:', contarRepetidos(codigos));
+console.log('SERIES INTERNAS REPETIDAS:', contarRepetidos(series));
+
+return; // IMPORTANTE: impide ejecutar el guardado.
+
     const { error } = await sb.rpc(
       'registrar_identificacion_stock_existente',
       {

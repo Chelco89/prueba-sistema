@@ -1582,13 +1582,32 @@ if (comprasSeccionActiva === 'presupuestos') {
       </div>
     `;
 
-    c.querySelectorAll('[data-compras-seccion]').forEach(btn => {
-      btn.onclick = () => {
-        comprasSeccionActiva = btn.dataset.comprasSeccion;
+   c.querySelectorAll('[data-compras-seccion]').forEach(btn => {
+  btn.onclick = () => {
+    const seccion = btn.dataset.comprasSeccion;
+
+    if (!secciones.some(s => s.id === seccion)) return;
+
+    comprasSeccionActiva = seccion;
+
+    // Al entrar a Recepciones, mostrar siempre el listado.
+    if (seccion === 'recepciones') {
+      vistaRecepciones = 'listado';
+      ordenRecepcionSeleccionada = null;
+    }
+
+    // Guardar navegación sin impedir el cambio de pantalla.
+    try {
+      if (typeof guardarEstadoNavegacion === 'function') {
         guardarEstadoNavegacion();
-        render();
-      };
-    });
+      }
+    } catch (error) {
+      console.warn('No se pudo guardar la navegación:', error);
+    }
+
+    render();
+  };
+});
     const nuevoPresupuesto = c.querySelector(
       '#compras-nuevo-presupuesto'
     );
@@ -2898,16 +2917,16 @@ const numeroEsperado = esOrdenCompra
 const fechaEsperada = esOrdenCompra
   ? (remitoOrden.fecha || '')
   : fechaRemitoDirecto;
-  const articulosComparacion = esOrdenCompra
-  ? datos.articulos.map(item => ({
-      ...item,
-      cantidadRecepcion: Number(
-        datosRecepcionOrden[item.itemId]?.cantidad || 0
-      )
-    }))
-  : datos.articulos;
+   if (!datos) return '';
 
-  if (!datos) return '';
+  const articulosComparacion = esOrdenCompra
+    ? (datos.articulos || []).map(item => ({
+        ...item,
+        cantidadRecepcion: Number(
+          datosRecepcionOrden[item.itemId]?.cantidad || 0
+        )
+      }))
+    : (datos.articulos || []);
 
   const estado = (correcto, texto) => `
     <span style="

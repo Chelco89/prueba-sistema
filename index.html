@@ -22662,11 +22662,16 @@ if (seccion === 'revision') {
   garantias_items(
     id, producto_nombre, cantidad, estado,
     motivo_falla, accesorios, observaciones,
-    garantias_resoluciones(
-      id, tipo, trabajo_realizado, se_cobra,
-      importe_reparacion, decision_ventas,
-      observaciones, resuelto_en
-    )
+   garantias_resoluciones(
+  id, tipo, trabajo_realizado, se_cobra,
+  importe_reparacion, decision_ventas,
+  observaciones, resuelto_en
+),
+garantias_resoluciones_parciales(
+  id, cantidad, tipo, trabajo_realizado, se_cobra,
+  importe_reparacion, decision_ventas,
+  observaciones, resuelto_en
+)
   )
 `)
     .eq('es_adelanto', false)
@@ -22709,27 +22714,56 @@ ${g.garantias_ordenes?.id ? `
           <b>${esc(item.producto_nombre)}</b>
           <div>Cantidad: ${esc(String(item.cantidad))}</div>
           <div>Estado del producto: ${esc(item.estado || '')}</div>
-          ${(() => {
-  const resolucion = item.garantias_resoluciones?.[0];
+      ${(() => {
+  const resoluciones = item.garantias_resoluciones_parciales || [];
+  const cantidadResuelta = resoluciones.reduce(
+    (total, r) => total + Number(r.cantidad || 0),
+    0
+  );
 
   return `
     <div style="margin-top:10px">
+
+      <div style="margin-bottom:8px">
+        <b>Unidades resueltas:</b>
+        ${cantidadResuelta} de ${Number(item.cantidad || 0)}
+      </div>
+
+      ${resoluciones.length ? `
+        <div style="margin:8px 0;padding:10px;background:var(--fondo-secundario, #f5f5f5);border-radius:8px">
+          <b>Resoluciones registradas</b>
+
+          ${resoluciones.map(r => `
+            <div style="padding:8px 0;border-bottom:1px solid var(--borde)">
+              <b>${esc(r.tipo)}</b>
+              — Cantidad: ${Number(r.cantidad || 0)}
+
+              ${r.se_cobra
+                ? `<div>Importe: $${esc(String(r.importe_reparacion ?? 0))}</div>`
+                : '<div>No se cobra</div>'}
+
+              ${r.trabajo_realizado
+                ? `<div>Trabajo: ${esc(r.trabajo_realizado)}</div>`
+                : ''}
+
+              ${r.observaciones
+                ? `<div>Observaciones: ${esc(r.observaciones)}</div>`
+                : ''}
+            </div>
+          `).join('')}
+        </div>
+      ` : `
+        <p class="muted">Todavía no hay resoluciones parciales registradas.</p>
+      `}
+
       <button
         type="button"
         class="primary gar-resolver-item"
         data-item-id="${item.id}"
         data-garantia-id="${g.id}">
-        ${resolucion ? 'Modificar resolución' : 'Registrar resolución'}
+        + Agregar resolución
       </button>
 
-      ${resolucion ? `
-        <div style="margin-top:8px">
-          <b>Resolución:</b> ${esc(resolucion.tipo)}
-          ${resolucion.se_cobra
-            ? `<div>Importe: $${esc(String(resolucion.importe_reparacion))}</div>`
-            : '<div>No se cobra</div>'}
-        </div>
-      ` : ''}
     </div>
   `;
 })()}
@@ -22982,16 +23016,17 @@ contenido.querySelectorAll('.gar-descargar-orden').forEach(boton => {
 });
 
 
-  contenido.querySelectorAll('.gar-resolver-item').forEach(boton => {
+ contenido.querySelectorAll('.gar-resolver-item').forEach(boton => {
   boton.onclick = () => {
     const itemId = Number(boton.dataset.itemId);
-
     const tarjeta = boton.closest('div[style*="border:1px"]');
 
     if (!tarjeta) return;
 
-    if (tarjeta.querySelector('.gar-form-resolucion')) {
-      tarjeta.querySelector('.gar-form-resolucion').remove();
+    const formularioExistente = tarjeta.querySelector('.gar-form-resolucion');
+
+    if (formularioExistente) {
+      formularioExistente.remove();
       return;
     }
 
@@ -22999,59 +23034,103 @@ contenido.querySelectorAll('.gar-descargar-orden').forEach(boton => {
     formulario.className = 'gar-form-resolucion';
     formulario.style.marginTop = '15px';
 
+    const opcionesTipo = `
+      <option value="">Seleccionar...</option>
+      <option value="reparacion">Reparación</option>
+      <option value="cambio_directo">Cambio directo</option>
+      <option value="fuera_garantia">Fuera de garantía</option>
+      <option value="sin_reparacion">Sin reparación</option>
+      <option value="sin_falla">Sin falla</option>
+      <option value="funcionamiento_correcto">Funcionamiento correcto</option>
+    `;
+
+    const crearLinea = () => `
+      <div class="gar-res-linea"
+        style="border:1px solid var(--borde);border-radius:8px;padding:12px;margin-top:12px">
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <b>Resolución</b>
+          <button type="button" class="pill-btn gar-res-quitar">
+            Quitar
+          </button>
+        </div>
+
+        <label style="display:block;margin-top:10px">
+          Cantidad de unidades *
+          <input class="gar-res-cantidad"
+            type="number" min="1" step="1" value="1">
+        </label>
+
+        <label style="display:block;margin-top:10px">
+          Tipo de resolución *
+          <select class="gar-res-tipo">
+            ${opcionesTipo}
+          </select>
+        </label>
+
+        <label style="display:block;margin-top:10px">
+          Trabajo realizado
+          <textarea class="gar-res-trabajo"></textarea>
+        </label>
+
+        <label style="display:block;margin-top:10px">
+          ¿Se cobra?
+          <select class="gar-res-cobra">
+            <option value="no">No</option>
+            <option value="si">Sí</option>
+          </select>
+        </label>
+
+        <label style="display:block;margin-top:10px">
+          Importe
+          <input class="gar-res-importe"
+            type="number" min="0" step="0.01" value="0">
+        </label>
+
+        <label style="display:block;margin-top:10px">
+          Decisión de Ventas
+          <select class="gar-res-decision">
+            <option value="">Sin definir</option>
+            <option value="cobrar">Cobrar</option>
+            <option value="no_cobrar">No cobrar</option>
+            <option value="pendiente">Pendiente</option>
+          </select>
+        </label>
+
+        <label style="display:block;margin-top:10px">
+          Observaciones
+          <textarea class="gar-res-observaciones"></textarea>
+        </label>
+      </div>
+    `;
+
     formulario.innerHTML = `
-      <h4>Resolución del producto</h4>
+      <h4>Agregar resoluciones</h4>
 
-      <label style="display:block;margin-top:10px">
-        Tipo de resolución *
-        <select class="gar-res-tipo">
-          <option value="">Seleccionar...</option>
-          <option value="reparacion">Reparación</option>
-          <option value="cambio_directo">Cambio directo</option>
-          <option value="fuera_garantia">Fuera de garantía</option>
-          <option value="sin_reparacion">Sin reparación</option>
-          <option value="enviado_proveedor">Enviado a proveedor</option>
-        </select>
-      </label>
+      <p class="muted">
+        Podés dividir las unidades del producto en distintas resoluciones.
+        Cada línea se guarda por separado.
+      </p>
 
-      <label style="display:block;margin-top:10px">
-        Trabajo realizado
-        <textarea class="gar-res-trabajo"></textarea>
-      </label>
+      <div class="gar-res-lineas">
+        ${crearLinea()}
+      </div>
 
-      <label style="display:block;margin-top:10px">
-        ¿Se cobra?
-        <select class="gar-res-cobra">
-          <option value="no">No</option>
-          <option value="si">Sí</option>
-        </select>
-      </label>
+      <button type="button" class="pill-btn gar-res-agregar"
+        style="margin-top:12px">
+        + Agregar otra resolución
+      </button>
 
-      <label style="display:block;margin-top:10px">
-        Importe
-        <input class="gar-res-importe" type="number"
-          min="0" step="0.01" value="0">
-      </label>
+      <div class="gar-res-total"
+        style="margin-top:10px;font-weight:600">
+        Cantidad total a resolver: 0
+      </div>
 
-      <label style="display:block;margin-top:10px">
-        Decisión de Ventas
-        <select class="gar-res-decision">
-          <option value="">Sin definir</option>
-          <option value="cobrar">Cobrar</option>
-          <option value="no_cobrar">No cobrar</option>
-          <option value="pendiente">Pendiente</option>
-        </select>
-      </label>
-
-      <label style="display:block;margin-top:10px">
-        Observaciones
-        <textarea class="gar-res-observaciones"></textarea>
-      </label>
-
-      <div style="display:flex;gap:8px;margin-top:12px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
         <button type="button" class="primary gar-res-guardar">
-          Guardar resolución
+          Guardar resoluciones
         </button>
+
         <button type="button" class="pill-btn gar-res-cancelar">
           Cancelar
         </button>
@@ -23060,103 +23139,168 @@ contenido.querySelectorAll('.gar-descargar-orden').forEach(boton => {
 
     tarjeta.appendChild(formulario);
 
-const resolucionActual = (data
-  .flatMap(g => g.garantias_items || [])
-  .find(item => item.id === itemId)
-  ?.garantias_resoluciones || [])[0];
+    const contenedorLineas = formulario.querySelector('.gar-res-lineas');
+    const totalTexto = formulario.querySelector('.gar-res-total');
 
-if (resolucionActual) {
-  formulario.querySelector('.gar-res-tipo').value =
-    resolucionActual.tipo || '';
+    const actualizarTotal = () => {
+      const cantidades = [...contenedorLineas.querySelectorAll('.gar-res-cantidad')];
 
-  formulario.querySelector('.gar-res-trabajo').value =
-    resolucionActual.trabajo_realizado || '';
+      const total = cantidades.reduce((suma, input) => {
+        return suma + Math.max(0, Number(input.value) || 0);
+      }, 0);
 
-  formulario.querySelector('.gar-res-cobra').value =
-    resolucionActual.se_cobra ? 'si' : 'no';
+      totalTexto.textContent =
+        `Cantidad total a resolver: ${total}`;
+    };
 
-  formulario.querySelector('.gar-res-importe').value =
-    resolucionActual.importe_reparacion ?? 0;
+    const configurarLinea = linea => {
+      linea.querySelector('.gar-res-quitar').onclick = () => {
+        if (contenedorLineas.querySelectorAll('.gar-res-linea').length <= 1) {
+          alert('Debe quedar al menos una línea de resolución.');
+          return;
+        }
 
-  formulario.querySelector('.gar-res-decision').value =
-    resolucionActual.decision_ventas || '';
+        linea.remove();
+        actualizarTotal();
+      };
 
-  formulario.querySelector('.gar-res-observaciones').value =
-    resolucionActual.observaciones || '';
-}
+      linea.querySelector('.gar-res-cantidad').addEventListener(
+        'input',
+        actualizarTotal
+      );
+    };
 
-formulario.querySelector('.gar-res-cancelar').onclick = () => {
+    configurarLinea(contenedorLineas.querySelector('.gar-res-linea'));
+    actualizarTotal();
+
+    formulario.querySelector('.gar-res-agregar').onclick = () => {
+      contenedorLineas.insertAdjacentHTML('beforeend', crearLinea());
+
+      const lineas = contenedorLineas.querySelectorAll('.gar-res-linea');
+      configurarLinea(lineas[lineas.length - 1]);
+
+      actualizarTotal();
+    };
+
+    formulario.querySelector('.gar-res-cancelar').onclick = () => {
       formulario.remove();
     };
+
     formulario.querySelector('.gar-res-guardar').onclick = async () => {
-  const tipo = formulario.querySelector('.gar-res-tipo').value;
-  const trabajo = formulario.querySelector('.gar-res-trabajo').value.trim();
-  const seCobra = formulario.querySelector('.gar-res-cobra').value === 'si';
-  const importe = Number(formulario.querySelector('.gar-res-importe').value || 0);
-  const decision = formulario.querySelector('.gar-res-decision').value || null;
-  const observaciones = formulario.querySelector('.gar-res-observaciones').value.trim();
+      const lineas = [...contenedorLineas.querySelectorAll('.gar-res-linea')];
 
-  if (!tipo) {
-    alert('Seleccioná el tipo de resolución.');
-    return;
-  }
+      const resoluciones = [];
 
-  if (!Number.isFinite(importe) || importe < 0) {
-    alert('El importe debe ser un número válido y no negativo.');
-    return;
-  }
+      for (let i = 0; i < lineas.length; i++) {
+        const linea = lineas[i];
 
-  if (!confirm(
-    '¿Confirmás guardar esta resolución?\n\n' +
-    'Tipo: ' + tipo + '\n' +
-    '¿Se cobra?: ' + (seCobra ? 'Sí' : 'No') + '\n' +
-    'Importe: $' + importe.toLocaleString('es-AR')
-  )) {
-    return;
-  }
+        const cantidad = Number(
+          linea.querySelector('.gar-res-cantidad').value
+        );
 
-  const botonGuardar = formulario.querySelector('.gar-res-guardar');
-  botonGuardar.disabled = true;
-  botonGuardar.textContent = 'Guardando...';
+        const tipo = linea.querySelector('.gar-res-tipo').value;
 
-  try {
-    const { data, error } = await sb.rpc(
-      'garantias_guardar_resolucion',
-      {
-        p_garantia_item_id: itemId,
-        p_tipo: tipo,
-        p_trabajo_realizado: trabajo || null,
-        p_se_cobra: seCobra,
-        p_importe_reparacion: importe,
-        p_decision_ventas: decision,
-        p_observaciones: observaciones || null
+        const trabajo = linea.querySelector('.gar-res-trabajo').value.trim();
+
+        const seCobra =
+          linea.querySelector('.gar-res-cobra').value === 'si';
+
+        const importe = Number(
+          linea.querySelector('.gar-res-importe').value || 0
+        );
+
+        const decision =
+          linea.querySelector('.gar-res-decision').value || null;
+
+        const observaciones =
+          linea.querySelector('.gar-res-observaciones').value.trim();
+
+        if (!Number.isInteger(cantidad) || cantidad <= 0) {
+          alert(`La cantidad de la resolución ${i + 1} debe ser un entero mayor que cero.`);
+          return;
+        }
+
+        if (!tipo) {
+          alert(`Seleccioná el tipo de resolución ${i + 1}.`);
+          return;
+        }
+
+        if (!Number.isFinite(importe) || importe < 0) {
+          alert(`El importe de la resolución ${i + 1} no es válido.`);
+          return;
+        }
+
+        resoluciones.push({
+          cantidad,
+          tipo,
+          trabajo_realizado: trabajo || null,
+          se_cobra: seCobra,
+          importe_reparacion: importe,
+          decision_ventas: decision,
+          observaciones: observaciones || null
+        });
       }
-    );
 
-    if (error) throw error;
+      const cantidadTotal = resoluciones.reduce(
+        (total, r) => total + r.cantidad,
+        0
+      );
 
-    alert('La resolución se guardó correctamente.');
+      const detalleConfirmacion = resoluciones.map((r, i) =>
+        `${i + 1}. ${r.tipo} — ${r.cantidad} unidad(es)` +
+        (r.se_cobra
+          ? ` — Se cobra: $${r.importe_reparacion.toLocaleString('es-AR')}`
+          : ' — No se cobra')
+      ).join('\n');
 
-    await vistaGestionGarantias();
+      if (!confirm(
+        '¿Confirmás guardar estas resoluciones?\n\n' +
+        detalleConfirmacion +
+        `\n\nTotal de unidades: ${cantidadTotal}`
+      )) {
+        return;
+      }
 
-    const pestañaRevision = destino.querySelector(
-      '[data-garantia-tab="revision"]'
-    );
+      const botonGuardar = formulario.querySelector('.gar-res-guardar');
+      botonGuardar.disabled = true;
+      botonGuardar.textContent = 'Guardando...';
 
-    if (pestañaRevision) pestañaRevision.click();
+      try {
+        const { data: resultado, error } = await sb.rpc(
+          'garantias_guardar_resoluciones_parciales',
+          {
+            p_garantia_item_id: itemId,
+            p_resoluciones: resoluciones
+          }
+        );
 
-  } catch (error) {
-    console.error('Error guardando resolución:', error);
+        if (error) throw error;
 
-    alert(
-      'No se pudo guardar la resolución: ' +
-      (error.message || error)
-    );
+        alert(
+          'Las resoluciones se guardaron correctamente.\n\n' +
+          'Unidades registradas: ' + cantidadTotal
+        );
 
-    botonGuardar.disabled = false;
-    botonGuardar.textContent = 'Guardar resolución';
-  }
-};
+        await vistaGestionGarantias();
+
+        const pestañaRevision = destino.querySelector(
+          '[data-garantia-tab="revision"]'
+        );
+
+        if (pestañaRevision) pestañaRevision.click();
+
+      } catch (error) {
+        console.error('Error guardando resoluciones parciales:', error);
+
+        alert(
+          'No se pudieron guardar las resoluciones:\n' +
+          (error.message || error)
+        );
+
+        botonGuardar.disabled = false;
+        botonGuardar.textContent = 'Guardar resoluciones';
+      }
+    };
   };
 });
 }

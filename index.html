@@ -23305,6 +23305,102 @@ contenido.querySelectorAll('.gar-descargar-orden').forEach(boton => {
 });
 }
 
+if (seccion === 'entrega') {
+  const { data, error } = await sb
+    .from('garantias_entregas')
+    .select(`
+      id,
+      garantia_item_id,
+      cantidad,
+      tipo_entrega,
+      estado,
+      pedido_id,
+      creado_en,
+      garantias_items!inner (
+        id,
+        producto_nombre,
+        garantia_id,
+        garantias!inner (
+          id,
+          cliente_id,
+          es_producto_propio,
+          clientes (
+            nombre
+          )
+        )
+      )
+    `)
+    .in('estado', ['pendiente', 'preparado'])
+    .order('creado_en', { ascending: false });
+
+  if (error) {
+    console.error('Error cargando pendientes de entrega:', error);
+
+    contenido.innerHTML =
+      '<p class="error">No se pudieron cargar las entregas pendientes.</p>';
+
+    return;
+  }
+
+  if (!data || !data.length) {
+    contenido.innerHTML =
+      '<p class="vacio">No hay garantías pendientes de entrega.</p>';
+
+    return;
+  }
+
+  contenido.innerHTML = data.map(entrega => {
+    const item = entrega.garantias_items;
+    const garantia = item?.garantias;
+
+    return `
+      <div style="
+        padding:12px;
+        border-bottom:1px solid var(--borde)
+      ">
+        <div style="
+          display:flex;
+          justify-content:space-between;
+          gap:10px;
+          flex-wrap:wrap
+        ">
+          <b>Garantía #${garantia?.id || '—'}</b>
+
+          <span class="badge">
+            ${esc(entrega.estado)}
+          </span>
+        </div>
+
+        <div>
+          <b>Cliente:</b>
+          ${esc(garantia?.clientes?.nombre || 'Sin cliente')}
+        </div>
+
+        <div>
+          <b>Producto:</b>
+          ${esc(item?.producto_nombre || 'Sin producto')}
+        </div>
+
+        <div>
+          <b>Cantidad:</b>
+          ${Number(entrega.cantidad || 0)}
+        </div>
+
+        <div>
+          <b>Tipo de entrega:</b>
+          ${esc(entrega.tipo_entrega || '')}
+        </div>
+
+        <div>
+          <b>Pedido asociado:</b>
+          ${esc(String(entrega.pedido_id || 'Sin pedido'))}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+
 if (seccion === 'adelantos') {
   const { data, error } = await sb
     .from('garantias_adelantos')

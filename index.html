@@ -1314,6 +1314,7 @@ let vistaOrdenes = 'listado';
 
 let vistaRecepciones = 'listado';
 let ordenRecepcionSeleccionada = null;
+let recepcionHistoricaSeleccionada = null;
 let vistaPresupuestos = 'listado';
 let itemsPresupuesto = [];
 let archivoPresupuestoSeleccionado = null;
@@ -1331,9 +1332,11 @@ function nuevoItemPresupuesto() {
   };
 }
 
+
 async function cargarPresupuestos() {
   errorCargaPresupuestos = '';
 
+  // 1. Cargar presupuestos (consulta original)
   const { data, error } = await sb
     .from('compras_presupuestos')
     .select(`
@@ -1356,7 +1359,46 @@ async function cargarPresupuestos() {
     throw error;
   }
 
-  presupuestos = data || [];
+  // 2. Cargar remitos vinculados
+  const { data: vinculaciones, error: errorVinculaciones } = await sb
+    .from('compras_presupuestos_remitos')
+    .select(`
+      presupuesto_id,
+      stock_remitos(numero_remito)
+    `);
+
+  if (errorVinculaciones) {
+    errorCargaPresupuestos = errorVinculaciones.message;
+    throw errorVinculaciones;
+  }
+
+  // 3. Agrupar números de remito por presupuesto
+  const remitosPorPresupuesto = new Map();
+
+  (vinculaciones || []).forEach(v => {
+    const numero = v.stock_remitos?.numero_remito;
+
+    if (!numero) return;
+
+    const id = String(v.presupuesto_id);
+
+    if (!remitosPorPresupuesto.has(id)) {
+      remitosPorPresupuesto.set(id, []);
+    }
+
+    const lista = remitosPorPresupuesto.get(id);
+
+    if (!lista.includes(numero)) {
+      lista.push(numero);
+    }
+  });
+
+  // 4. Incorporar los remitos a cada presupuesto
+  presupuestos = (data || []).map(p => ({
+    ...p,
+    remitos_asociados:
+      remitosPorPresupuesto.get(String(p.id)) || []
+  }));
 }
 
 // Importación de Excel para recepciones directas
@@ -1548,6 +1590,8 @@ if (comprasSeccionActiva === 'recepciones') {
     contenido = renderDetalleRecepcion();
   } else if (vistaRecepciones === 'directa') {
     contenido = renderRecepcionDirecta();
+  } else if (vistaRecepciones === 'historico') {
+    contenido = renderDetalleHistoricoRecepcion();
   } else {
     contenido = renderListadoRecepciones();
   }
@@ -2290,13 +2334,14 @@ function renderListadoRecepciones() {
             <th>N.º remito</th>
             <th>Fecha del remito</th>
             <th>Documentación</th>
+<th>Acción</th>
           </tr>
         </thead>
 
         <tbody>
           ${errorRecepciones ? `
             <tr>
-              <td colspan="6" class="vacio">
+              <td colspan="7" class="vacio">
                 No se pudo cargar el historial: ${escapar(errorRecepciones)}
               </td>
             </tr>
@@ -2354,15 +2399,43 @@ function renderListadoRecepciones() {
                     <td>${escapar(fechaRecepcion)}</td>
                     <td>${escapar(origen)}</td>
                     <td>${escapar(proveedor)}</td>
-                    <td>${escapar(numeroRemito)}</td>
+                
+  <td>
+  ${
+    numeroRemito === '—'
+      ? `
+        <button
+          class="btn-secundario"
+          data-completar-remito="${r.id}">
+          + Agregar número
+        </button>
+      `
+      : `
+        <span>${escapar(numeroRemito)}</span>
+        <button
+          class="btn-secundario"
+          data-editar-remito="${r.id}"
+          style="margin-left:6px">
+          Editar
+        </button>
+      `
+  }
+</td>
                     <td>${escapar(fechaRemito)}</td>
                     <td>${escapar(estadoDocumentacion)}</td>
+<td>
+  <button
+    class="btn-secundario"
+    data-compras-recepcion-historico="${r.id}">
+    Ver detalle
+  </button>
+</td>
                   </tr>
                 `;
               }).join('')
             : `
               <tr>
-                <td colspan="6" class="vacio">
+                <td colspan="7" class="vacio">
                   Todavía no hay recepciones registradas.
                 </td>
               </tr>
@@ -2394,16 +2467,29 @@ function renderListadoPresupuestos() {
           </td>
           <td>${escapar(p.archivo_nombre || '')}</td>
           <td>
+  ${p.remitos_asociados?.length
+    ? escapar(p.remitos_asociados.join(', '))
+    : '<span style="color:#888">Sin remitos</span>'
+  }
+</td>
+          <td>
             <button class="btn-secundario"
               data-presupuesto-ver="${p.id}">
               Ver documento
             </button>
             ${
               p.estado === 'borrador'
-                ? `<button class="btn-principal"
-                    data-presupuesto-confirmar="${p.id}">
-                    Confirmar
-                  </button>`
+  ? `
+    <button class="btn-secundario"
+      data-presupuesto-asociar-remitos="${p.id}">
+      Asociar remitos
+    </button>
+
+    <button class="btn-principal"
+      data-presupuesto-confirmar="${p.id}">
+      Confirmar
+    </button>
+  `
                 : `<span>Movimiento: ${escapar(p.movimiento_proveedor_id || '')}</span>`
             }
           </td>
@@ -2411,7 +2497,7 @@ function renderListadoPresupuestos() {
       `).join('')
     : `
         <tr>
-          <td colspan="7" class="vacio">
+          <td colspan="8" class="vacio">
             Todavía no hay presupuestos registrados.
           </td>
         </tr>
@@ -2444,8 +2530,9 @@ function renderListadoPresupuestos() {
             <th>N.º presupuesto</th>
             <th>Importe</th>
             <th>Estado</th>
-            <th>Documento</th>
-            <th>Acciones</th>
+           <th>Documento</th>
+<th>Remitos asociados</th>
+<th>Acciones</th>
           </tr>
         </thead>
         <tbody>
@@ -2530,6 +2617,23 @@ function renderFormularioPresupuesto() {
           step="0.01"
           placeholder="0.00">
       </div>
+      </div>
+
+    <div style="margin-top:16px">
+      <label for="presupuesto-remitos">
+        Números de remitos asociados (opcional)
+      </label>
+
+      <textarea
+        id="presupuesto-remitos"
+        rows="3"
+        placeholder="Ingresá uno o varios números de remito, separados por coma o salto de línea. Ej: 8734, 8680">
+      </textarea>
+
+      <small style="color:#666">
+        Podés asociar varios remitos al mismo presupuesto.
+        Cada remito solo podrá pertenecer a un presupuesto.
+      </small>
     </div>
 
     <hr style="margin:22px 0">
@@ -5311,7 +5415,7 @@ function interpretarPresupuesto(textoOriginal) {
   }
 
 const numero = texto.match(
-  /PRESUPUESTO[\s\S]{0,20}?\b(P-\d{4}-\d{8})\b/i
+  /PRESUPUESTO\s*(?:N[º°.]?\s*)?[:\-]?\s*(P-\d{4}-\d{8})/i
 );
 
   const fecha = texto.match(
@@ -5319,24 +5423,50 @@ const numero = texto.match(
   );
 
 const total = texto.match(
-  /TOTAL\s*\$\s*:\s*([\d.,]+)/i
+  /TOTAL\s*\$\s*:\s*\|?\s*([\d.,]+)/i
 );
+
 console.log('PATRÓN NUEVO EJECUTADO:', total?.[1]);
 
   const articulos = [];
 
-  // Busca renglones con cantidad, descripción,
-  // precio unitario e importe.
-  const expresion = /(?:^|\s)(?!0[.,]000\s)(\d{1,4}[.,]\d{3})\s+(.+?)\s+(\d+(?:[.,]\d{2,4}))\s+(\d+(?:[.,]\d{2}))(?=\s|$)/g;
+   // Reconoce artículos separados por columnas y permite
+  // descripciones que continúan en la línea siguiente.
+  const lineas = texto
+    .split(/\r?\n/)
+    .map(linea => linea.trim())
+    .filter(Boolean);
 
-  let coincidencia;
+  for (let i = 0; i < lineas.length; i++) {
+    let linea = lineas[i];
 
-  while ((coincidencia = expresion.exec(texto)) !== null) {
-    const cantidad = convertirNumeroPresupuesto(coincidencia[1]);
-    const precio = convertirNumeroPresupuesto(coincidencia[3]);
-    const importe = convertirNumeroPresupuesto(coincidencia[4]);
+    // Ignorar encabezados y líneas que no contienen artículos.
+    if (
+      /^(PÁGINA|PRESUPUESTO|DOCUMENTO|FECHA|CLIENTE|DOMICILIO|LOCALIDAD|CONDICIÓN|CANTIDAD|UNIDADES|TOTAL)/i.test(linea)
+    ) {
+      continue;
+    }
 
-    const descripcion = coincidencia[2]
+    // Unir líneas siguientes cuando la fila todavía no tiene
+    // las cuatro columnas completas.
+    while (
+      (linea.match(/\|/g) || []).length < 3 &&
+      i + 1 < lineas.length
+    ) {
+      linea += ' ' + lineas[++i];
+    }
+
+    const columnas = linea.split('|').map(x => x.trim());
+
+    if (columnas.length < 4) continue;
+
+    const cantidad = convertirNumeroPresupuesto(columnas[0]);
+    const importe = convertirNumeroPresupuesto(columnas[columnas.length - 1]);
+    const precio = convertirNumeroPresupuesto(columnas[columnas.length - 2]);
+
+    const descripcion = columnas
+      .slice(1, -2)
+      .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
 
@@ -5344,7 +5474,8 @@ console.log('PATRÓN NUEVO EJECUTADO:', total?.[1]);
       !descripcion ||
       cantidad === null ||
       precio === null ||
-      importe === null
+      importe === null ||
+      cantidad <= 0
     ) {
       continue;
     }
@@ -5497,6 +5628,86 @@ const texto = await reconocerTextoImagen(canvas);
       }
     });
   });
+
+// Asociar uno o varios remitos a un presupuesto existente
+c.querySelectorAll('[data-presupuesto-asociar-remitos]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const id = Number(btn.dataset.presupuestoAsociarRemitos);
+
+    const presupuesto = presupuestos.find(
+      p => Number(p.id) === id
+    );
+
+    if (!presupuesto || presupuesto.estado !== 'borrador') return;
+
+    const entrada = window.prompt(
+      `Presupuesto: ${presupuesto.numero}\n` +
+      `Proveedor: ${presupuesto.proveedores?.nombre || 'Sin nombre'}\n\n` +
+      `Ingresá los números de remito asociados.\n` +
+      `Podés separar varios con comas o saltos de línea:`
+    );
+
+    if (entrada === null) return;
+
+    const numeros = [...new Set(
+      entrada
+        .split(/[,\n]+/)
+        .map(numero => numero.trim())
+        .filter(Boolean)
+    )];
+
+    if (!numeros.length) {
+      alert('Ingresá al menos un número de remito.');
+      return;
+    }
+
+    btn.disabled = true;
+
+    try {
+      const { data, error } = await sb.rpc(
+        'vincular_remitos_a_presupuesto',
+        {
+          p_presupuesto_id: id,
+          p_numeros_remito: numeros
+        }
+      );
+
+      if (error) throw error;
+
+      await cargarPresupuestos();
+      render();
+
+      const zona = c.querySelector('#compras-mensaje');
+
+      if (zona) {
+        zona.innerHTML = `
+          <p style="color:#067647">
+            Remitos asociados correctamente al presupuesto
+            ${escapar(presupuesto.numero)}.
+            Nuevas vinculaciones: ${escapar(data.vinculaciones_nuevas)}.
+            Números procesados: ${escapar(
+              (data.numeros_procesados || []).join(', ')
+            )}.
+          </p>
+        `;
+      }
+
+    } catch (error) {
+      btn.disabled = false;
+
+      const zona = c.querySelector('#compras-mensaje');
+
+      if (zona) {
+        zona.innerHTML = `
+          <p style="color:#b42318">
+            No se pudieron asociar los remitos:
+            ${escapar(error.message)}
+          </p>
+        `;
+      }
+    }
+  });
+});
 
   // Confirmar presupuesto y generar la deuda del proveedor
   c.querySelectorAll('[data-presupuesto-confirmar]').forEach(btn => {
@@ -6492,6 +6703,244 @@ c.querySelectorAll('[data-compras-recepcion-detalle]').forEach(btn => {
     render();
   };
 });
+
+
+// Completar número de remito de una recepción existente
+c.querySelectorAll('[data-completar-remito]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const id = Number(btn.dataset.completarRemito);
+
+    const recepcion = recepcionesRegistradas.find(
+      r => Number(r.id) === id
+    );
+
+    if (!recepcion) {
+      alert('No se encontró la recepción.');
+      return;
+    }
+
+    const numero = window.prompt(
+      'Ingresá el número del remito:'
+    );
+
+    if (numero === null) return;
+
+    if (!numero.trim()) {
+      alert('Tenés que ingresar un número de remito.');
+      return;
+    }
+
+  const fechaIngresada = window.prompt(
+  'Ingresá la fecha del remito (DD/MM/AAAA).\n' +
+  'Dejá vacío si no tenés la fecha.'
+);
+
+if (fechaIngresada === null) return;
+
+let fechaSQL = null;
+
+if (fechaIngresada.trim()) {
+  const partes = fechaIngresada.trim().split('/');
+
+  if (
+    partes.length !== 3 ||
+    !/^\d{2}$/.test(partes[0]) ||
+    !/^\d{2}$/.test(partes[1]) ||
+    !/^\d{4}$/.test(partes[2])
+  ) {
+    alert('Formato incorrecto. Ingresá la fecha como DD/MM/AAAA.');
+    return;
+  }
+
+  fechaSQL = `${partes[2]}-${partes[1]}-${partes[0]}`;
+}
+       btn.disabled = true;
+
+    try {
+      const { data, error } = await sb.rpc(
+        'completar_remito_recepcion',
+        {
+          p_recepcion_id: id,
+          p_numero_remito: numero.trim(),
+         p_fecha_remito: fechaSQL
+        }
+      );
+
+      if (error) throw error;
+
+      await cargarRecepciones();
+      render();
+
+      const zona = c.querySelector('#compras-mensaje');
+
+      if (zona) {
+        zona.innerHTML = `
+          <p style="color:#067647">
+            Remito ${escapar(data.numero_remito)}
+            registrado correctamente en la recepción ${id}.
+          </p>
+        `;
+      }
+
+   } catch (error) {
+  console.error('ERROR COMPLETAR REMITO:', error);
+
+  btn.disabled = false;
+
+  const zona = c.querySelector('#compras-mensaje');
+
+  if (zona) {
+    zona.innerHTML = `
+      <p style="color:#b42318">
+        No se pudo completar el remito:
+        ${escapar(error.message || '')}
+        <br>
+        Código: ${escapar(error.code || '')}
+        <br>
+        Detalle: ${escapar(error.details || '')}
+        <br>
+        Sugerencia: ${escapar(error.hint || '')}
+      </p>
+    `;
+  }
+}
+  });
+});
+
+
+// Editar número o fecha de un remito existente
+c.querySelectorAll('[data-editar-remito]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const id = Number(btn.dataset.editarRemito);
+
+    const recepcion = recepcionesRegistradas.find(
+      r => Number(r.id) === id
+    );
+
+    if (!recepcion) {
+      alert('No se encontró la recepción.');
+      return;
+    }
+
+    const remito = Array.isArray(recepcion.stock_remitos)
+      ? recepcion.stock_remitos[0]
+      : recepcion.stock_remitos;
+
+    const numeroActual =
+      recepcion.numero_remito ||
+      remito?.numero_remito ||
+      '';
+
+    const fechaActual =
+      recepcion.fecha_remito ||
+      remito?.fecha_remito ||
+      '';
+
+    const numero = window.prompt(
+      'Ingresá el nuevo número de remito:',
+      numeroActual
+    );
+
+    if (numero === null) return;
+
+    if (!numero.trim()) {
+      alert('El número de remito no puede quedar vacío.');
+      return;
+    }
+
+    const fechaPorDefecto = fechaActual
+      ? fechaActual.substring(8, 10) + '/' +
+        fechaActual.substring(5, 7) + '/' +
+        fechaActual.substring(0, 4)
+      : '';
+
+    const fechaIngresada = window.prompt(
+      'Ingresá la fecha del remito (DD/MM/AAAA).',
+      fechaPorDefecto
+    );
+
+    if (fechaIngresada === null) return;
+
+    let fechaSQL = null;
+
+    if (fechaIngresada.trim()) {
+      const partes = fechaIngresada.trim().split('/');
+
+      if (
+        partes.length !== 3 ||
+        !/^\d{2}$/.test(partes[0]) ||
+        !/^\d{2}$/.test(partes[1]) ||
+        !/^\d{4}$/.test(partes[2])
+      ) {
+        alert('Formato incorrecto. Usá DD/MM/AAAA.');
+        return;
+      }
+
+      fechaSQL = `${partes[2]}-${partes[1]}-${partes[0]}`;
+    }
+
+    btn.disabled = true;
+
+    try {
+      const { data, error } = await sb.rpc(
+        'editar_remito_recepcion',
+        {
+          p_recepcion_id: id,
+          p_numero_remito: numero.trim(),
+          p_fecha_remito: fechaSQL
+        }
+      );
+
+      if (error) throw error;
+
+      await cargarRecepciones();
+      render();
+
+      const zona = c.querySelector('#compras-mensaje');
+
+      if (zona) {
+        zona.innerHTML = `
+          <p style="color:#067647">
+            Remito ${escapar(data.numero_remito)}
+            actualizado correctamente.
+          </p>
+        `;
+      }
+
+    } catch (error) {
+      console.error('ERROR EDITAR REMITO:', error);
+
+      btn.disabled = false;
+
+      alert(
+        'No se pudo editar el remito:\n' +
+        (error.message || 'Error desconocido')
+      );
+    }
+  });
+});
+
+// ABRIR DETALLE HISTÓRICO DE RECEPCIÓN
+c.querySelectorAll('[data-compras-recepcion-historico]').forEach(btn => {
+  btn.onclick = () => {
+    const recepcionId = Number(btn.dataset.comprasRecepcionHistorico);
+
+    abrirDetalleHistoricoRecepcion(recepcionId);
+  };
+});
+
+// VOLVER DESDE EL DETALLE HISTÓRICO
+const volverHistorialRecepciones = c.querySelector(
+  '#volver-historial-recepciones'
+);
+
+if (volverHistorialRecepciones) {
+  volverHistorialRecepciones.onclick = () => {
+    vistaRecepciones = 'listado';
+    recepcionHistoricaSeleccionada = null;
+    render();
+  };
+}
 
 // CANTIDADES RECIBIDAS
 c.querySelectorAll('[data-recepcion-cantidad]').forEach(input => {
@@ -7659,6 +8108,267 @@ if (imprimir) {
       };
     }
   }
+
+async function abrirDetalleHistoricoRecepcion(recepcionId) {
+  try {
+   
+    // 1. Datos generales de la recepción
+    const { data: recepcion, error: errorRecepcion } = await sb
+      .from('compras_recepciones')
+      .select(`
+        id,
+        recibido_en,
+        numero_remito,
+        fecha_remito,
+        observaciones,
+        documentacion_estado,
+        compras_ordenes (
+          numero_orden,
+          proveedor_id
+        ),
+        stock_remitos (
+          numero_remito,
+          proveedor,
+          fecha_remito
+        )
+      `)
+      .eq('id', recepcionId)
+      .single();
+
+    if (errorRecepcion) throw errorRecepcion;
+
+    // 2. Artículos recibidos
+    const { data: items, error: errorItems } = await sb
+      .from('compras_recepcion_items')
+      .select('*')
+      .eq('recepcion_id', recepcionId)
+      .order('id');
+
+    if (errorItems) throw errorItems;
+
+    // 3. Componentes de cada artículo
+    const itemIds = (items || []).map(item => item.id);
+
+    let componentes = [];
+
+    if (itemIds.length) {
+      const { data, error } = await sb
+        .from('compras_recepcion_item_componentes')
+        .select('*')
+        .in('recepcion_item_id', itemIds)
+        .order('id');
+
+      if (error) throw error;
+      componentes = data || [];
+    }
+
+    // 4. Unidades serializadas
+    const componenteIds = componentes.map(c => c.id);
+
+    let unidades = [];
+
+    if (componenteIds.length) {
+      const { data, error } = await sb
+        .from('compras_recepcion_unidades')
+        .select('*')
+        .in('recepcion_item_componente_id', componenteIds)
+        .order('numero_unidad');
+
+      if (error) throw error;
+      unidades = data || [];
+    }
+
+    // 5. Series de cada unidad
+    const unidadIds = unidades.map(u => u.id);
+
+    let series = [];
+
+    if (unidadIds.length) {
+      const { data, error } = await sb
+        .from('compras_recepcion_unidad_series')
+        .select('*')
+        .in('recepcion_unidad_id', unidadIds)
+        .order('id');
+
+      if (error) throw error;
+      series = data || [];
+    }
+
+    recepcionHistoricaSeleccionada = {
+      recepcion,
+      items: items || [],
+      componentes,
+      unidades,
+      series
+    };
+
+    vistaRecepciones = 'historico';
+    render();
+
+  } catch (error) {
+    console.error('Error cargando detalle histórico:', error);
+    mostrarError(
+      error.message || 'No se pudo cargar el detalle histórico.'
+    );
+  }
+}
+
+
+function renderDetalleHistoricoRecepcion() {
+  const datos = recepcionHistoricaSeleccionada;
+
+  if (!datos || !datos.recepcion) {
+    return `
+      <div class="panel">
+        <p>No hay una recepción histórica seleccionada.</p>
+        <button class="pill-btn" id="volver-historial-recepciones">
+          ← Volver a recepciones
+        </button>
+      </div>
+    `;
+  }
+
+  const { recepcion, items, componentes, unidades, series } = datos;
+
+  const remito = recepcion.stock_remitos || {};
+  const orden = recepcion.compras_ordenes || {};
+
+  const numeroRemito =
+    recepcion.numero_remito ||
+    remito.numero_remito ||
+    '—';
+
+  const proveedor =
+    remito.proveedor ||
+    orden.proveedor_nombre ||
+    '—';
+
+  const fecha = recepcion.recibido_en
+    ? new Date(recepcion.recibido_en).toLocaleString('es-AR')
+    : '—';
+
+  const htmlItems = items.map(item => {
+    const componentesItem = componentes.filter(
+      c => String(c.recepcion_item_id) === String(item.id)
+    );
+
+    const htmlComponentes = componentesItem.map(componente => {
+      const unidadesComponente = unidades.filter(
+        u => String(u.recepcion_item_componente_id) === String(componente.id)
+      );
+
+      const htmlUnidades = unidadesComponente.length
+        ? `
+          <div style="overflow-x:auto;margin-top:10px">
+            <table>
+              <thead>
+                <tr>
+                  <th>Unidad</th>
+                  <th>Código exterior</th>
+                  <th>Estado</th>
+                  <th>Series</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${unidadesComponente.map(unidad => {
+                  const seriesUnidad = series.filter(
+                    s => String(s.recepcion_unidad_id) === String(unidad.id)
+                  );
+
+                  return `
+                    <tr>
+                      <td>${escapar(unidad.numero_unidad ?? '—')}</td>
+                      <td>${escapar(unidad.codigo_exterior_snapshot || '—')}</td>
+                      <td>${escapar(unidad.estado_serializacion || '—')}</td>
+                      <td>
+                        ${
+                          seriesUnidad.length
+                            ? seriesUnidad.map(s =>
+                                `<div>${escapar(s.numero_serie_snapshot || '—')}</div>`
+                              ).join('')
+                            : '—'
+                        }
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `
+        : '<p class="muted">Este componente no tiene unidades serializadas registradas.</p>';
+
+      return `
+        <div class="panel" style="margin-top:12px">
+          <h4>${escapar(componente.producto_nombre_snapshot || 'Componente')}</h4>
+
+          <p>
+            Cantidad por artículo:
+            <strong>${escapar(componente.cantidad_por_articulo_snapshot ?? '—')}</strong>
+          </p>
+
+          <p>
+            Cantidad ingresada:
+            <strong>${escapar(componente.cantidad_ingresada ?? '—')}</strong>
+          </p>
+
+          ${htmlUnidades}
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="panel" style="margin-top:14px">
+        <h3>${escapar(item.descripcion_proveedor_snapshot || item.codigo_proveedor_snapshot || 'Artículo')}</h3>
+
+        <p>
+          Código proveedor:
+          <strong>${escapar(item.codigo_proveedor_snapshot || '—')}</strong>
+        </p>
+
+        <p>
+          Cantidad recibida:
+          <strong>${escapar(item.cantidad_recibida ?? '—')} ${escapar(item.unidad_medida_snapshot || '')}</strong>
+        </p>
+
+        ${
+          htmlComponentes ||
+          '<p class="muted">No hay componentes detallados para este artículo.</p>'
+        }
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div>
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+        <h3>Detalle histórico de recepción</h3>
+
+        <button class="pill-btn" id="volver-historial-recepciones">
+          ← Volver a recepciones
+        </button>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <h4>Datos de la recepción</h4>
+
+        <p><strong>Recepción:</strong> #${escapar(recepcion.id)}</p>
+        <p><strong>Remito:</strong> ${escapar(numeroRemito)}</p>
+        <p><strong>Proveedor:</strong> ${escapar(proveedor)}</p>
+        <p><strong>Fecha de ingreso:</strong> ${escapar(fecha)}</p>
+        <p><strong>Orden de compra:</strong> ${escapar(orden.numero_orden || 'Recepción directa')}</p>
+        <p><strong>Observaciones:</strong> ${escapar(recepcion.observaciones || '—')}</p>
+      </div>
+
+      <h3 style="margin-top:18px">Artículos ingresados</h3>
+
+      ${
+        htmlItems ||
+        '<p class="muted">No se encontraron artículos para esta recepción.</p>'
+      }
+    </div>
+  `;
+}
 
 function generarSeriesCorrelativas(desde, hasta) {
   const inicio = String(desde || '').trim().toUpperCase();
@@ -20978,29 +21688,7 @@ if (esRegulador4ta() || esRegulador5ta()) {
     boton.disabled = true;
     boton.textContent = 'Guardando...';
 
-const contarRepetidos = valores => {
-  const conteo = {};
-
-  valores.filter(Boolean).forEach(valor => {
-    conteo[valor] = (conteo[valor] || 0) + 1;
-  });
-
-  return Object.entries(conteo)
-    .filter(([valor, cantidad]) => cantidad > 1);
-};
-
-const codigos = unidades.map(u => u.codigo_exterior);
-
-const series = unidades.flatMap(u => u.series);
-
-console.log('PRODUCTO SELECCIONADO:', selectorProducto.value);
-console.log('CANTIDAD DE UNIDADES:', unidades.length);
-console.log('UNIDADES ENVIADAS:', unidades);
-console.log('CÓDIGOS EXTERIORES REPETIDOS:', contarRepetidos(codigos));
-console.log('SERIES INTERNAS REPETIDAS:', contarRepetidos(series));
-
-return; // IMPORTANTE: impide ejecutar el guardado.
-
+    
     const { error } = await sb.rpc(
       'registrar_identificacion_stock_existente',
       {
@@ -29089,12 +29777,12 @@ async function vistaFormularioNuevaGarantia() {
       </div>
 
       <div class="form-grid" style="margin-top:15px">
-        <label>
-          Cliente *
-          <select id="gar-cliente" required>
-            <option value="">Cargando clientes...</option>
-          </select>
-        </label>
+       <label>
+  Titular de la garantía *
+  <select id="gar-cliente" required>
+    <option value="">Cargando opciones...</option>
+  </select>
+</label>
 
         <label>
           Fecha de ingreso *
@@ -29156,11 +29844,14 @@ async function vistaFormularioNuevaGarantia() {
     return;
   }
 
-  selectorCliente.innerHTML =
-    '<option value="">Seleccioná un cliente</option>' +
-    (clientes || []).map(cl => `
-      <option value="${cl.id}">${esc(cl.nombre)}</option>
-    `).join('');
+ selectorCliente.innerHTML =
+  '<option value="">Seleccioná un titular</option>' +
+  '<option value="__DISTRI_SGV__">DISTRI SGV</option>' +
+  '<optgroup label="Clientes">' +
+  (clientes || []).map(cl => `
+    <option value="${cl.id}">${esc(cl.nombre)}</option>
+  `).join('') +
+  '</optgroup>';
 
   const { data: productos, error: errorProductos } = await sb
     .from('productos')
@@ -29338,14 +30029,21 @@ async function vistaFormularioNuevaGarantia() {
 
   aviso.innerHTML = '';
 
-  const clienteId = Number(selectorCliente.value);
-  const fechaIngreso = fecha.value;
-  const observaciones = destino.querySelector('#gar-observaciones').value.trim();
+const esProductoPropio =
+  selectorCliente.value === '__DISTRI_SGV__';
 
-  if (!clienteId) {
-    aviso.innerHTML = '<div class="msg err">Seleccioná un cliente.</div>';
-    return;
-  }
+const clienteId = esProductoPropio
+  ? null
+  : Number(selectorCliente.value);
+
+const fechaIngreso = fecha.value;
+const observaciones = destino.querySelector('#gar-observaciones').value.trim();
+
+if (!selectorCliente.value || (!esProductoPropio && !clienteId)) {
+  aviso.innerHTML =
+    '<div class="msg err">Seleccioná un titular de la garantía.</div>';
+  return;
+}
 
   const filas = [...contenedorItems.querySelectorAll('.gar-item-form')];
 
@@ -29412,11 +30110,12 @@ async function vistaFormularioNuevaGarantia() {
 
   try {
     const { data, error } = await sb.rpc('registrar_garantia_completa', {
-      p_cliente_id: clienteId,
-      p_items: items,
-      p_fecha_ingreso: fechaIngreso,
-      p_observaciones: observaciones || null
-    });
+  p_cliente_id: clienteId,
+  p_items: items,
+  p_fecha_ingreso: fechaIngreso,
+  p_observaciones: observaciones || null,
+  p_es_producto_propio: esProductoPropio
+});
 
     if (error) throw error;
 

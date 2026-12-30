@@ -16146,12 +16146,19 @@ const productoStock = productosLista.find(
 );
 const esRegulador55 = Number(productoStock?.id) === 55;
 
+const nombreProducto = i.producto.trim().toUpperCase();
+const esCilindroSimple =
+  nombreProducto.includes('CILINDRO') &&
+  !nombreProducto.includes('VALVULA') &&
+  !nombreProducto.includes('VÁLVULA');
+
 const seriesDisponibles = productoStock
   ? seriesDisponiblesPorProducto[String(productoStock.id)] || []
   : [];
 
 const listaSeriesId = `lista-series-${i.id}`;
-          const unidadEspecial = productoUnidadEspecial(i) || esRegulador55;
+         const unidadEspecial =
+  (productoUnidadEspecial(i) || esRegulador55) && !esCilindroSimple;
           
 const chips = ser.length ? ser.map(s => `
   <span class="chip-serie">
@@ -16397,7 +16404,31 @@ ${abierto && unidadEspecial ? `
   </div>
 ` : ''}
 
-       ${abierto && falta > 0 && !unidadEspecial ?`<div class="casillas" data-item-id="${i.id}">
+${abierto && falta > 0 && esCilindroSimple ? `
+  <div class="casillas" data-item-id="${i.id}">
+    ${Array.from({ length: falta }, (_, k) => `
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <input
+          type="text"
+          class="input-serie"
+          data-item-id="${i.id}"
+          data-serie-index="${k}"
+          placeholder="Número de serie ${k + 1}"
+          autocomplete="off"
+          style="flex:1;min-width:0;padding:9px;text-transform:uppercase">
+      </div>
+    `).join('')}
+
+    <button
+      type="button"
+      class="btn chico btn-add-serie"
+      data-item-id="${i.id}"
+      style="margin-top:8px">
+      Guardar números de serie
+    </button>
+  </div>
+` : ''}
+      ${abierto && falta > 0 && !unidadEspecial && !esCilindroSimple ?`<div class="casillas" data-item-id="${i.id}">
         <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
 
   <select class="serie-prefijo" data-item-id="${i.id}"
@@ -17393,7 +17424,13 @@ c.querySelectorAll('.btn-add-serie').forEach(btn => btn.onclick = async () => {
       `.serie-prefijo-individual[data-item-id="${itemId}"][data-serie-index="${indice}"]`
     );
 
-    let prefijo = selector?.value || '';
+        // Los cilindros ingresan la serie completa, sin agregar prefijo.
+    if (!selector) {
+      vals.push(numero);
+      continue;
+    }
+
+    let prefijo = selector.value || '';
 
     if (/^[A-Z0-9]+-.+/.test(numero)) {
       vals.push(numero);
@@ -23305,6 +23342,8 @@ contenido.querySelectorAll('.gar-descargar-orden').forEach(boton => {
 });
 }
 
+
+
 if (seccion === 'entrega') {
   const { data, error } = await sb
     .from('garantias_entregas')
@@ -23316,6 +23355,7 @@ if (seccion === 'entrega') {
       estado,
       pedido_id,
       creado_en,
+      entregado_en,
       garantias_items!inner (
         id,
         producto_nombre,
@@ -23335,28 +23375,40 @@ if (seccion === 'entrega') {
 
   if (error) {
     console.error('Error cargando pendientes de entrega:', error);
-
     contenido.innerHTML =
       '<p class="error">No se pudieron cargar las entregas pendientes.</p>';
-
     return;
   }
 
   if (!data || !data.length) {
     contenido.innerHTML =
       '<p class="vacio">No hay garantías pendientes de entrega.</p>';
-
     return;
   }
+
+  const tiposEntrega = {
+    garantia: 'Garantía',
+    reparacion: 'Reparación',
+    cambio: 'Cambio directo',
+    fuera_garantia: 'Fuera de garantía',
+    funcionamiento_correcto: 'Funcionamiento correcto',
+    sin_falla: 'Sin falla',
+    sin_reparacion: 'Sin reparación'
+  };
 
   contenido.innerHTML = data.map(entrega => {
     const item = entrega.garantias_items;
     const garantia = item?.garantias;
+    const tipo = tiposEntrega[entrega.tipo_entrega]
+      || entrega.tipo_entrega
+      || '—';
 
     return `
       <div style="
-        padding:12px;
-        border-bottom:1px solid var(--borde)
+        padding:14px;
+        margin-bottom:12px;
+        border:1px solid var(--borde);
+        border-radius:8px
       ">
         <div style="
           display:flex;
@@ -23365,13 +23417,10 @@ if (seccion === 'entrega') {
           flex-wrap:wrap
         ">
           <b>Garantía #${garantia?.id || '—'}</b>
-
-          <span class="badge">
-            ${esc(entrega.estado)}
-          </span>
+          <span class="badge">Pendiente de entrega</span>
         </div>
 
-        <div>
+        <div style="margin-top:8px">
           <b>Cliente:</b>
           ${esc(garantia?.clientes?.nombre || 'Sin cliente')}
         </div>
@@ -23388,17 +23437,101 @@ if (seccion === 'entrega') {
 
         <div>
           <b>Tipo de entrega:</b>
-          ${esc(entrega.tipo_entrega || '')}
+          ${esc(tipo)}
         </div>
 
         <div>
           <b>Pedido asociado:</b>
           ${esc(String(entrega.pedido_id || 'Sin pedido'))}
         </div>
+
+        <div style="
+          display:flex;
+          gap:8px;
+          flex-wrap:wrap;
+          margin-top:14px
+        ">
+          <button
+            type="button"
+            class="primary gar-marcar-entregada"
+            data-id="${entrega.id}">
+            Marcar como entregada
+          </button>
+        </div>
       </div>
     `;
   }).join('');
+
+  // Registrar directamente la entrega al cliente.
+  contenido.querySelectorAll('.gar-marcar-entregada')
+    .forEach(boton => {
+      boton.onclick = async () => {
+        const entregaId = Number(boton.dataset.id);
+
+        if (!confirm(
+          `¿Confirmás que la entrega #${entregaId} ya fue entregada al cliente?\n\n` +
+          'Se registrará la fecha y el usuario responsable.'
+        )) return;
+
+        boton.disabled = true;
+        boton.textContent = 'Registrando entrega...';
+
+        try {
+          const { data: usuarioData, error: errorUsuario } =
+            await sb.auth.getUser();
+
+          if (errorUsuario) throw errorUsuario;
+
+          const usuario = usuarioData?.user;
+          if (!usuario) {
+            throw new Error('No se pudo identificar al usuario conectado.');
+          }
+
+          const { data: actualizada, error: errorUpdate } = await sb
+            .from('garantias_entregas')
+            .update({
+              estado: 'entregado',
+              entregado_por: usuario.id,
+              entregado_en: new Date().toISOString()
+            })
+            .eq('id', entregaId)
+            .in('estado', ['pendiente', 'preparado'])
+            .select('id')
+            .maybeSingle();
+
+          if (errorUpdate) throw errorUpdate;
+
+          if (!actualizada) {
+            throw new Error(
+              'La entrega ya cambió de estado. Actualizá la pantalla.'
+            );
+          }
+
+          alert(
+            'La entrega quedó registrada correctamente.\n\n' +
+            'La garantía se actualizará cuando todas sus unidades estén entregadas.'
+          );
+
+          await vistaGestionGarantias();
+
+          const pestañaEntrega = destino.querySelector(
+            '[data-garantia-tab="entrega"]'
+          );
+          if (pestañaEntrega) pestañaEntrega.click();
+
+        } catch (error) {
+          console.error('Error registrando entrega:', error);
+          alert(
+            'No se pudo registrar la entrega:\n' +
+            (error.message || error)
+          );
+          boton.disabled = false;
+          boton.textContent = 'Marcar como entregada';
+        }
+      };
+    });
 }
+
 
 
 if (seccion === 'adelantos') {

@@ -9476,10 +9476,10 @@ if (cambiosPrecio.length) {
           Habilitar cuenta corriente
         </label>
 
-        <small>
-          Dejala desmarcada hasta que terminemos de configurar
-          y comprobar el módulo de cuentas corrientes.
-        </small>
+       <small>
+  Si habilitás la cuenta corriente, el cliente podrá generar cargos
+  mediante los pedidos entregados según la configuración del sistema.
+</small>
 
         <div id="cli-aviso" style="margin-top:12px"></div>
 
@@ -9989,27 +9989,24 @@ if (cambiosPrecio.length) {
           return;
         }
 
-        // Mantener las cuentas desactivadas hasta terminar la configuración.
-        if (habilitarCuenta.checked) {
-          aviso.innerHTML =
-            '<div class="msg err">Todavía estamos configurando el módulo. Por ahora dejá desmarcada la cuenta corriente.</div>';
-          return;
-        }
-
+      
         const boton = document.getElementById('cli-guardar');
         boton.disabled = true;
 
         try {
 
-          const { data: clienteNuevoId, error } = await sb.rpc(
-            'crear_cliente_con_listas',
-            {
-              p_nombre: nombre,
-              p_email: email || null,
-              p_telefono: telefono || null,
-              p_lista_ids: listaIds
-            }
-          );
+        
+const { data: clienteNuevoId, error } = await sb.rpc(
+  'crear_cliente_con_listas',
+  {
+    p_nombre: nombre,
+    p_email: email || null,
+    p_telefono: telefono || null,
+    p_lista_ids: listaIds,
+    p_tiene_cuenta_corriente: habilitarCuenta.checked
+  }
+);
+
 
           if (error) {
             console.error('Error al crear el cliente:', error);

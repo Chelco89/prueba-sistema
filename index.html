@@ -15970,7 +15970,8 @@ if (idsItemsBujias.length) {
 }
 // --- FIN COMPOSICIÓN VARIABLE DE BUJÍAS ---
 
-      const abierto = ['pendiente', 'listo'].includes(p.estado);
+   const abierto = ['pendiente', 'listo'].includes(p.estado);
+const permiteCargarSeries = ['pendiente', 'listo', 'entregado'].includes(p.estado);
       const tieneKits = items.some(i =>
         i.es_kit === true || i.padre_item_id != null
       );
@@ -15980,43 +15981,48 @@ const prep = i => Math.min(Number(i.cantidad_preparada || 0), Number(i.cantidad)
 const completo = i =>
   i.es_kit === true || prep(i) >= Number(i.cantidad);
 
-// Obtener unidades físicas reservadas para este pedido.
-// Se consultan también los pedidos LISTOS para proteger sus series
-// de la eliminación individual.
+
+// Obtener unidades físicas de este pedido.
+// En pedidos abiertos: unidades reservadas.
+// En pedidos entregados: unidades asignadas.
+// Solo consulta información; no modifica reservas ni stock.
 const unidadesReservadasPorItem = {};
 const seriesDeUnidadesReservadas = new Set();
 
-if (abierto) {
-  const { data: unidadesReservadas, error: errorUnidadesReservadas } = await sb
-    .from('stock_unidades_serializadas')
-    .select('id, pedido_item_id, codigo_exterior, stock_unidades_series(numero_serie)')
-    .eq('pedido_id', id)
-    .eq('estado', 'reservada');
+const estadoUnidadBuscado =
+  p.estado === 'entregado' ? 'asignada' : 'reservada';
 
-  if (errorUnidadesReservadas) {
-    console.error('Error consultando unidades reservadas:', errorUnidadesReservadas);
-  } else {
-    (unidadesReservadas || []).forEach(unidad => {
-      const itemId = String(unidad.pedido_item_id);
+const { data: unidadesReservadas, error: errorUnidadesReservadas } = await sb
+  .from('stock_unidades_serializadas')
+  .select('id, pedido_item_id, codigo_exterior, estado, stock_unidades_series(numero_serie)')
+  .eq('pedido_id', id)
+  .eq('estado', estadoUnidadBuscado);
 
-      if (!unidadesReservadasPorItem[itemId]) {
-        unidadesReservadasPorItem[itemId] = [];
-      }
+if (errorUnidadesReservadas) {
+  console.error('Error consultando unidades del pedido:', errorUnidadesReservadas);
+} else {
+  (unidadesReservadas || []).forEach(unidad => {
+    const itemId = String(unidad.pedido_item_id);
 
-      const numeros = (unidad.stock_unidades_series || [])
-        .map(s => s.numero_serie)
-        .filter(Boolean);
+    if (!unidadesReservadasPorItem[itemId]) {
+      unidadesReservadasPorItem[itemId] = [];
+    }
 
-      numeros.forEach(numero => seriesDeUnidadesReservadas.add(numero));
+    const numeros = (unidad.stock_unidades_series || [])
+      .map(s => s.numero_serie)
+      .filter(Boolean);
 
-      unidadesReservadasPorItem[itemId].push({
-        id: unidad.id,
-        codigo_exterior: unidad.codigo_exterior,
-        numeros
-      });
+    numeros.forEach(numero => seriesDeUnidadesReservadas.add(numero));
+
+    unidadesReservadasPorItem[itemId].push({
+      id: unidad.id,
+      codigo_exterior: unidad.codigo_exterior,
+      numeros,
+      estado: unidad.estado
     });
-  }
+  });
 }
+
 
      const req = i => i.series_requeridas ?? (
   productoUnidadEspecial(i)
@@ -16238,7 +16244,7 @@ const panelBujias = esItemBujias ? `
 const botonesLiberar = unidadesDelItem.map(unidad => `
   <div style="margin-top:9px;padding:9px;background:#fff7ed;border:1px solid #fed7aa;border-radius:7px">
     <div style="font-size:12px;margin-bottom:6px">
-      <b>Unidad reservada</b>
+     <b>${unidad.estado === 'asignada' ? 'Unidad entregada' : 'Unidad reservada'}</b>
       ${unidad.codigo_exterior
         ? `<br>Código exterior: ${esc(unidad.codigo_exterior)}`
         : ''}
@@ -16401,7 +16407,65 @@ ${abierto && unidadEspecial ? `
   </div>
 ` : ''}
 
-${abierto && falta > 0 && esCilindroSimple ? `
+${p.estado === 'entregado' && unidadEspecial ? `
+  <div style="margin-top:12px;padding:12px;border:1px solid var(--borde);border-radius:8px">
+    <b>Completar identificación de unidades entregadas</b>
+
+    ${unidadesDelItem.map(unidad => {
+      const requeridas = [37, 55].includes(Number(productoStock?.id)) ? 1 : 2;
+      const faltan = Math.max(0, requeridas - unidad.numeros.length);
+
+      return `
+        <div style="margin-top:10px;padding:10px;border:1px solid var(--borde);border-radius:8px">
+          <b>Unidad ${unidad.id}</b>
+
+          <div style="font-size:13px;margin-top:5px">
+            Código exterior:
+            ${esc(unidad.codigo_exterior || 'Sin código exterior')}
+          </div>
+
+          <div style="font-size:13px;margin-top:5px">
+            Series actuales:
+            ${unidad.numeros.length
+              ? unidad.numeros.map(esc).join(' · ')
+              : 'Todavía no hay series internas'}
+          </div>
+
+          ${faltan > 0 ? `
+            <div style="margin-top:10px">
+              Faltan ${faltan} serie(s) interna(s).
+            </div>
+
+            ${Array.from({ length: faltan }, (_, k) => `
+              <input
+                type="text"
+                class="serie-posterior-unidad"
+                data-item-id="${i.id}"
+                data-unidad-id="${unidad.id}"
+                style="width:100%;box-sizing:border-box;padding:9px;margin-top:7px"
+                placeholder="Ingresá la serie completa ${k + 1}">
+            `).join('')}
+
+            <button
+              type="button"
+              class="btn chico btn-guardar-series-posteriores"
+              data-item-id="${i.id}"
+              data-unidad-id="${unidad.id}"
+              style="margin-top:9px">
+              Guardar series faltantes
+            </button>
+          ` : `
+            <div style="margin-top:8px;color:var(--ok)">
+              Unidad identificada completamente.
+            </div>
+          `}
+        </div>
+      `;
+    }).join('')}
+  </div>
+` : ''}
+
+${permiteCargarSeries && falta > 0 && esCilindroSimple ? `
   <div class="casillas" data-item-id="${i.id}">
     ${Array.from({ length: falta }, (_, k) => `
       <div style="display:flex;gap:6px;margin-top:6px">
@@ -16425,7 +16489,7 @@ ${abierto && falta > 0 && esCilindroSimple ? `
     </button>
   </div>
 ` : ''}
-      ${abierto && falta > 0 && !unidadEspecial && !esCilindroSimple ?`<div class="casillas" data-item-id="${i.id}">
+      ${permiteCargarSeries && falta > 0 && !unidadEspecial && !esCilindroSimple ?`<div class="casillas" data-item-id="${i.id}">
         <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
 
   <select class="serie-prefijo" data-item-id="${i.id}"
@@ -17490,8 +17554,57 @@ vals.push(prefijo + '-' + numero);
   if (msg) {
     document.getElementById('aviso-dep').innerHTML =
       `<div class="msg err">${msg}</div>`;
-  }
-}); c.querySelectorAll('.btn-generar-series').forEach(btn => {
+    }
+});
+
+// Guardar series faltantes de unidades entregadas
+c.querySelectorAll('.btn-guardar-series-posteriores').forEach(btn => {
+  btn.onclick = async () => {
+    const unidadId = Number(btn.dataset.unidadId);
+
+    const campos = [
+      ...c.querySelectorAll(
+        `.serie-posterior-unidad[data-unidad-id="${unidadId}"]`
+      )
+    ];
+
+    const series = campos.map(campo =>
+      campo.value.trim().toUpperCase()
+    );
+
+    if (!series.length || series.some(serie => !serie)) {
+      return err('Completá todos los números de serie faltantes.');
+    }
+
+    if (new Set(series).size !== series.length) {
+      return err('Hay números de serie repetidos.');
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Guardando...';
+
+    const { data, error } = await sb.rpc(
+      'completar_series_unidad_entregada',
+      {
+        p_unidad_id: unidadId,
+        p_series: series
+      }
+    );
+
+    if (error) {
+      btn.disabled = false;
+      btn.textContent = 'Guardar series faltantes';
+      return err('No se pudieron guardar las series: ' + esc(error.message));
+    }
+
+    await detallePedidoDeposito(id);
+
+    document.getElementById('aviso-dep').innerHTML =
+      `<div class="msg">${esc(data || 'Series guardadas correctamente.')}</div>`;
+  };
+});
+
+c.querySelectorAll('.btn-generar-series').forEach(btn => {
   btn.onclick = () => {
     const box = btn.closest('.casillas');
 
@@ -17688,58 +17801,108 @@ vals.push(prefijo + '-' + numero);
       if (entregar) entregar.onclick = () => {
         const preciosPendientes = p.precios_pendientes === true;
 
-        const confirmarEntrega = (enargasTransferido = null) => {
-          // --- ADVERTENCIA POR COMPOSICIÓN DE BUJÍAS ---
-const itemsSinComposicionBujias = itemsBujias.filter(item =>
-  !consumosBujias.some(consumo =>
-    Number(consumo.pedido_item_id) === Number(item.id)
-  )
-);
-
-if (itemsSinComposicionBujias.length) {
-  const nombres = [
-    ...new Set(itemsSinComposicionBujias.map(item => item.producto))
-  ];
-
-  const continuar = confirm(
-    '⚠️ ATENCIÓN: FALTA CARGAR LA COMPOSICIÓN DE BUJÍAS.\n\n' +
-    nombres.join(', ') +
-    '\n\nNo se registraron los modelos y cantidades de bujías.\n\n' +
-    'Si continuás, se utilizará el comportamiento actual de stock.\n\n' +
-    '¿Querés continuar igualmente con la entrega?'
+  
+const confirmarEntrega = (
+  enargasTransferido = null,
+  entregarAunqueFaltenSeries = false
+) => {
+  // --- DETECTAR SERIES FALTANTES ---
+  const itemsConSeriesFaltantes = items.filter(
+    item => faltaSerie(item) > 0
   );
 
-  if (!continuar) {
+  if (
+    itemsConSeriesFaltantes.length &&
+    !entregarAunqueFaltenSeries
+  ) {
+    const detalle = itemsConSeriesFaltantes.map(item =>
+      `${item.producto}: faltan ${faltaSerie(item)} serie(s)`
+    );
+
+    aviso.innerHTML = `
+      <div class="enargas-box">
+        <b>⚠️ FALTAN NÚMEROS DE SERIE</b>
+        <p>Podés cargarlos ahora o entregar el pedido y completarlos después.</p>
+        <ul>
+          ${detalle.map(nombre => `<li>${esc(nombre)}</li>`).join('')}
+        </ul>
+        <div class="acciones" style="margin-top:10px">
+          <button class="btn chico sec" id="series-cargar-ahora">
+            Cargar series ahora
+          </button>
+          <button class="btn chico" id="series-entregar-despues"
+            style="background:var(--ok)">
+            Entregar y cargar después
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('series-cargar-ahora').onclick = () => {
+      aviso.innerHTML = '';
+    };
+
+    document.getElementById('series-entregar-despues').onclick = () => {
+      confirmarEntrega(enargasTransferido, true);
+    };
+
+    return;
+  }
+  // --- FIN DETECCIÓN DE SERIES ---
+
+  // --- ADVERTENCIA POR COMPOSICIÓN DE BUJÍAS ---
+  const itemsSinComposicionBujias = itemsBujias.filter(item =>
+    !consumosBujias.some(consumo =>
+      Number(consumo.pedido_item_id) === Number(item.id)
+    )
+  );
+
+  if (itemsSinComposicionBujias.length) {
+    const nombres = [
+      ...new Set(itemsSinComposicionBujias.map(item => item.producto))
+    ];
+
+    const continuar = confirm(
+      '⚠️ ATENCIÓN: FALTA CARGAR LA COMPOSICIÓN DE BUJÍAS.\n\n' +
+      nombres.join(', ') +
+      '\n\nNo se registraron los modelos y cantidades de bujías.\n\n' +
+      'Si continuás, se utilizará el comportamiento actual de stock.\n\n' +
+      '¿Querés continuar igualmente con la entrega?'
+    );
+
+    if (!continuar) {
+      aviso.innerHTML = '';
+      return;
+    }
+  }
+  // --- FIN ADVERTENCIA ---
+
+  const mensaje = preciosPendientes
+    ? 'Este pedido tiene precios pendientes.\n\n' +
+      'Si confirmás la entrega, se descontará el stock y el pedido quedará Entregado. ' +
+      'Ventas deberá completar los precios después.\n\n' +
+      '¿Querés continuar?'
+    : '¿Confirmás que el pedido fue ' +
+      (p.modalidad === 'despacho' ? 'despachado' : 'entregado') +
+      '?';
+
+  if (!confirm(mensaje)) {
     aviso.innerHTML = '';
     return;
   }
-}
-// --- FIN ADVERTENCIA ---
-          const mensaje = preciosPendientes
-            ? 'Este pedido tiene precios pendientes.\n\n' +
-            'Si confirmás la entrega, se descontará el stock y el pedido quedará Entregado. ' +
-            'Ventas deberá completar los precios después.\n\n' +
-            '¿Querés continuar?'
-            : '¿Confirmás que el pedido fue ' +
-            (p.modalidad === 'despacho' ? 'despachado' : 'entregado') +
-            '?';
 
-          if (!confirm(mensaje)) {
-            aviso.innerHTML = '';
-            return;
-          }
+  const campos = {
+    estado: 'entregado',
+    aceptar_precios_pendientes: preciosPendientes
+  };
 
-          const campos = {
-            estado: 'entregado',
-            aceptar_precios_pendientes: preciosPendientes
-          };
+  if (typeof enargasTransferido === 'boolean') {
+    campos.enargas_transferido = enargasTransferido;
+  }
 
-          if (typeof enargasTransferido === 'boolean') {
-            campos.enargas_transferido = enargasTransferido;
-          }
+  cambiar(campos);
+};
 
-          cambiar(campos);
-        };
 
         if (!haySeries) {
           confirmarEntrega();
